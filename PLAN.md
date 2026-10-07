@@ -161,7 +161,7 @@ engine places by yaw only, so no leaning. No stacking this round.
   (Alex Moreno and Alex Okafor, Jordan Smith and Jo Smith, Wei Zhang and Wei Zheng, Ben and
   Benjamin Carter). **[future]** `slack_user_id`.
 - **Resolution, measured.** The D455 colour stream at 1280 px and ~90° HFOV gives about
-  1.8 px/mm at 350 mm; a 69° lens would give 2.7. The label's DataMatrix module is 1.02 mm,
+  1.8 px/mm at 350 mm; a 69° lens would give 2.7. The label's DataMatrix module is 1.35 mm on 4 × 6 and 1.02 mm on 4 × 3 (enlarged for the D455's wide lens),
   its Code128 module 0.61 mm, and the recipient-name cap height about 5.6 mm (4 × 6). Decoders
   need ≥ 2 px per module, so at 350 mm the Code128 is below the line. The gate is set from
   these numbers (G6) and the camera's FOV is read from the D455 asset, not assumed.
