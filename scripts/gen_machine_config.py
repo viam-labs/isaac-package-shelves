@@ -191,6 +191,12 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                        "target": [tx / 1000, ty / 1000, 0.85], "width": 1280, "height": 720,
                        "fov_deg": 60.0},
     })
+    for name, pc in cell.extras.get("photo_cams", {}).items():
+        components.append({
+            "name": name, "api": "rdk:component:camera", "model": "erh:isaac-sim:camera",
+            "attributes": {"world": "sim-world", "position": pc["position"], "target": pc["target"],
+                           "width": 1920, "height": 1080, "fov_deg": pc.get("fov_deg", 60.0)},
+        })
     components += obstacle_components(cell)
     return {
         "modules": [

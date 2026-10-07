@@ -72,6 +72,61 @@
         }
       },
       "viam_frame_note": "measured by probes/camera_frame.py from the lens prim; regenerate after changing the mount"
-    }
+    },
+    "photo_cams": {
+      "photo-hero": {
+        "position": [
+          -1.65,
+          -1.95,
+          2.05
+        ],
+        "target": [
+          0.5,
+          0.0,
+          1.05
+        ],
+        "fov_deg": 56
+      },
+      "photo-side": {
+        "position": [
+          0.15,
+          -1.85,
+          1.15
+        ],
+        "target": [
+          0.45,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 55
+      },
+      "photo-front": {
+        "position": [
+          -0.75,
+          -0.75,
+          1.45
+        ],
+        "target": [
+          0.75,
+          0.05,
+          1.05
+        ],
+        "fov_deg": 62
+      },
+      "photo-wide": {
+        "position": [
+          -1.9,
+          0.55,
+          2.25
+        ],
+        "target": [
+          0.75,
+          0.6,
+          0.85
+        ],
+        "fov_deg": 62
+      }
+    },
+    "_photo_cams_doc": "fixed presentation cameras (world metres): for stills and the demo video; they render only when asked for a frame"
   }
 }
