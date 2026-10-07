@@ -19,6 +19,9 @@ import tempfile  # noqa: E402
 
 tempfile.tempdir = str(_TMP)
 
+# Imported before connecting on purpose: RobotClient builds clients only for resource types
+# already imported when it connects, so a service type imported later "does not exist".
+import viam.services.generic  # noqa: E402,F401
 from viam.robot.client import RobotClient  # noqa: E402
 from viam.rpc.dial import DialOptions
 

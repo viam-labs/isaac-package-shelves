@@ -4,7 +4,7 @@
       "type": "registry",
       "name": "isaac-sim",
       "module_id": "build-on-viam-remote:isaac-sim",
-      "version": "0.1.0-rc1",
+      "version": "0.1.0-rc2",
       "env": {
         "ISAAC_SIM_VERSION": "5.0.0"
       },
@@ -14,7 +14,7 @@
       "type": "registry",
       "name": "package-shelf",
       "module_id": "build-on-viam-remote:package-shelf",
-      "version": "0.1.0-rc0",
+      "version": "0.1.0-rc1",
       "env": {
         "PKGSHELF_DATA": "/opt/pkgshelf/data"
       },
