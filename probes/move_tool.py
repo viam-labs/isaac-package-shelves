@@ -16,7 +16,7 @@ from viam.proto.common import Pose, PoseInFrame
 from viam.services.motion import MotionClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from viam_client import connect  # noqa: E402
+from viam_client import connect, package_world_state  # noqa: E402
 
 
 async def main():
@@ -31,9 +31,10 @@ async def main():
     robot = await connect()
     try:
         motion = MotionClient.from_robot(robot, "motion")
+        ws = await package_world_state(robot)
         t = time.time()
         try:
-            ok = await motion.move(component_name=a.frame, destination=PoseInFrame(
+            ok = await motion.move(world_state=ws, component_name=a.frame, destination=PoseInFrame(
                 reference_frame="world", pose=Pose(x=x, y=y, z=z, o_x=ox, o_y=oy, o_z=oz, theta=th)))
             print("move ok", ok, f"{time.time() - t:.1f}s")
         except Exception as exc:  # noqa: BLE001

@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "packages"))
 import stocker  # noqa: E402
-from viam_client import connect  # noqa: E402
+from viam_client import connect, package_world_state  # noqa: E402
 
 SPOT_MM = (230.0, 170.0)    # on the table, clear of the arm base
 TABLE_TOP_MM = 750.0
@@ -45,10 +45,11 @@ async def main():
     try:
         world = Generic.from_robot(robot, "sim-world")
         motion = MotionClient.from_robot(robot, "motion")
+        ws = await package_world_state(robot)
         grip = Gripper.from_robot(robot, "gripper")
 
         async def cup_to(z):
-            await motion.move(component_name="gripper", destination=PoseInFrame(
+            await motion.move(world_state=ws, component_name="gripper", destination=PoseInFrame(
                 reference_frame="world",
                 pose=Pose(x=SPOT_MM[0], y=SPOT_MM[1], z=z, o_x=0, o_y=0, o_z=-1, theta=0)))
 

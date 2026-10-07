@@ -40,3 +40,20 @@ async def connect(address: str | None = None) -> RobotClient:
         opts = RobotClient.Options(dial_options=DialOptions(insecure=True, disable_webrtc=True))
     opts.timeout = 60
     return await RobotClient.at_address(address, opts)
+
+
+async def package_world_state(robot):
+    """The placed packages as a motion WorldState, from the stocker service. Packages are
+    dynamic, so they are not in the frame system: a planned move that is not given them
+    plans straight through them (and the arm then shoves them off the shelf)."""
+    from viam.proto.common import (Geometry, GeometriesInFrame, Pose, RectangularPrism,
+                                   Vector3, WorldState)
+    from viam.services.generic import Generic
+
+    boxes = (await Generic.from_robot(robot, "stocker").do_command({"command": "obstacles"}))["obstacles"]
+    return WorldState(obstacles=[GeometriesInFrame(reference_frame="world", geometries=[
+        Geometry(center=Pose(x=b["center_mm"][0], y=b["center_mm"][1], z=b["center_mm"][2],
+                             o_x=0, o_y=0, o_z=1, theta=b["yaw_deg"]),
+                 box=RectangularPrism(dims_mm=Vector3(x=b["dims_mm"][0], y=b["dims_mm"][1],
+                                                      z=b["dims_mm"][2])),
+                 label=b["label"]) for b in boxes])])

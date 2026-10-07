@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "shelf"))
 import spec  # noqa: E402
-from viam_client import connect  # noqa: E402
+from viam_client import connect, package_world_state  # noqa: E402
 
 STANDOFF = 150.0
 
@@ -61,6 +61,7 @@ async def main():
     report = {"rays": [], "plans": {}}
     try:
         motion = MotionClient.from_robot(robot, "motion")
+        ws = await package_world_state(robot)
         world = Generic.from_robot(robot, "sim-world")
         # (a) every box obstacle, by the frame system's own account of where it is
         for comp in cfg["components"]:
@@ -107,7 +108,7 @@ async def main():
             return Pose(x=x, y=y, z=z, o_x=math.cos(f), o_y=math.sin(f), o_z=0, theta=0)
         for label, z in (("start", lo_bay), ("goal", hi_bay)):
             try:
-                await motion.move(component_name="gripper", destination=PoseInFrame(
+                await motion.move(world_state=ws, component_name="gripper", destination=PoseInFrame(
                     reference_frame="world", pose=tool_pose(z)))
                 got = (await motion.get_pose(component_name="gripper", destination_frame="world")).pose
                 report["plans"][label] = {"ok": True, "z": round(got.z, 1), "x": round(got.x, 1)}
@@ -119,7 +120,7 @@ async def main():
         post = next(b for b in s.obstacle_boxes() if b["label"] == "post-fl")
         px, py, _ = s.to_world(post["center"])
         try:
-            await motion.move(component_name="gripper", destination=PoseInFrame(
+            await motion.move(world_state=ws, component_name="gripper", destination=PoseInFrame(
                 reference_frame="world", pose=Pose(x=px, y=py, z=1000, o_x=1, o_y=0, o_z=0, theta=0)))
             report["plans"]["inside_post"] = {"refused": False}
         except Exception as exc:  # noqa: BLE001

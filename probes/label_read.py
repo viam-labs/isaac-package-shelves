@@ -22,6 +22,7 @@ import zxingcpp
 from PIL import Image
 from viam.components.camera import Camera
 from viam.components.generic import Generic
+from viam.services.generic import Generic as GenericService
 from viam.proto.common import (Geometry, GeometriesInFrame, Pose, PoseInFrame,
                                RectangularPrism, Vector3, WorldState)
 from viam.services.motion import MotionClient
@@ -74,6 +75,18 @@ def decode(jpeg: bytes):
     return out
 
 
+
+async def _restock(robot, seed, count):
+    """Through the machine's stocker service, so labels are written where Isaac runs
+    (locally or in a cloud sim sandbox)."""
+    res = await GenericService.from_robot(robot, "stocker").do_command(
+        {"command": "restock", "seed": seed, "count": count})
+    for m in res["packages"]:   # protobuf Struct numbers come back as floats
+        m["level"] = int(m["level"])
+        m["attempts"] = int(m.get("attempts", 1))
+    return res
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=None)
@@ -90,7 +103,7 @@ async def main():
         motion = MotionClient.from_robot(robot, "motion")
         cam = Camera.from_robot(robot, "wrist-cam")
         if a.seed is not None:
-            res = await stocker.restock(world.do_command, a.seed, a.count)
+            res = await _restock(robot, a.seed, a.count)
         else:
             latest = max(stocker.LABEL_ROOT.glob("r*/manifest.json"), key=lambda p: p.stat().st_mtime)
             res = json.loads(latest.read_text())

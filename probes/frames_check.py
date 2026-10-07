@@ -30,6 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from viam_client import connect  # noqa: E402
 
 
+HOME = [0.0, -60.0, -60.0, 0.0, 120.0, 0.0]
+
+
 async def pose_in_world(motion, name):
     pif = await motion.get_pose(component_name=name, destination_frame="world")
     p = pif.pose
@@ -59,7 +62,7 @@ async def main():
 
         rng = random.Random(args.seed)
         # Home, not zero: at all-zero joints the tool tip is 53 mm below the table top.
-        configs = [[0.0, -60.0, -60.0, 0.0, 120.0, 0.0]]
+        configs = [list(HOME)]
         if not args.zero_only:
             for _ in range(args.configs):
                 # Pointed away from the shelf (+x) and kept above the table, so contact
@@ -69,7 +72,14 @@ async def main():
                                 rng.uniform(-150, 150), rng.uniform(-30, 90), rng.uniform(-170, 170)])
         rows = []
         for q in configs:
-            await arm.move_to_joint_positions(JointPositions(values=q))
+            # Direct joint moves are straight lines in joint space, not in space: going
+            # from waist -150 to +150 extended swings the arm through the shelf in front of
+            # it (it did, in the sim sandbox, and shoved two cartons 52 and 298 mm). So
+            # tuck, turn the waist while tucked (tool within ~200 mm of the base), then
+            # extend - on the side away from the shelf.
+            cur = list((await arm.get_joint_positions()).values)
+            for step in ([cur[0]] + HOME[1:], [q[0]] + HOME[1:], q):
+                await arm.move_to_joint_positions(JointPositions(values=step))
             got = list((await arm.get_joint_positions()).values)
             fk_pos, fk_ov = await pose_in_world(motion, "arm")
             ee = await arm.get_end_position()

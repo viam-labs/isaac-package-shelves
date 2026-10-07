@@ -10,12 +10,25 @@ import sys
 from pathlib import Path
 
 from viam.components.generic import Generic
+from viam.services.generic import Generic as GenericService
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "packages"))
 import stocker  # noqa: E402
 from viam_client import connect  # noqa: E402
+
+
+
+async def _restock(robot, seed, count):
+    """Through the machine's stocker service, so labels are written where Isaac runs
+    (locally or in a cloud sim sandbox)."""
+    res = await GenericService.from_robot(robot, "stocker").do_command(
+        {"command": "restock", "seed": seed, "count": count})
+    for m in res["packages"]:   # protobuf Struct numbers come back as floats
+        m["level"] = int(m["level"])
+        m["attempts"] = int(m.get("attempts", 1))
+    return res
 
 
 async def main():
@@ -29,7 +42,7 @@ async def main():
     try:
         world = Generic.from_robot(robot, "sim-world")
         for seed in range(100, 100 + a.seeds):
-            res = await stocker.restock(world.do_command, seed, a.count)
+            res = await _restock(robot, seed, a.count)
             pk = res["packages"]
             rows.append({"seed": seed, "n": len(pk), "ok": sum(m["ok"] for m in pk),
                          "retried": sum(m["attempts"] > 1 for m in pk),
