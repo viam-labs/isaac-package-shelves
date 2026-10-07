@@ -101,6 +101,7 @@ TMPDIR out of `/tmp`, and refuses a second Isaac.
 | G5a gripper | 5/5 pick, lift 200 mm, hold 5 s, release; a 30 mm hover holds nothing |
 | G6 labels | DataMatrix read on 10/10 front carton labels the arm reached at 300 mm; 1/3 top labels on flat mail (oblique); Code128 0/13 (0.61 mm bars are below 2 px at 300 mm) |
 | Reach | from the default table, levels 3-5 of the faced shelf; levels 1-2 are below the table top |
+| Station move | station.shelf = shelf-b: table and arm rebuilt in front of shelf-b (arm at y 1250), wrist camera reads labels there |
 
 ## Traps (each cost a run)
 
