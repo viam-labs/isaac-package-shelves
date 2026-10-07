@@ -1,0 +1,14 @@
+{
+  "module_id": "viam-labs:package-shelf",
+  "visibility": "private",
+  "url": "https://github.com/viam-labs/isaac-package-shelf",
+  "description": "Stocks the Isaac package-shelf cell: seeded, labelled packages on the shelves",
+  "models": [
+    {
+      "model": "viam-labs:package-shelf:stocker",
+      "api": "rdk:service:generic",
+      "short_description": "Restocks the simulated shelves with labelled packages and reports a manifest"
+    }
+  ],
+  "entrypoint": "module/run.sh"
+}

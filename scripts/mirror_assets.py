@@ -46,10 +46,10 @@ def fetch(key: str) -> Path | None:
     return dest
 
 
-def list_dir(prefix: str) -> list[str]:
+def list_dir(prefix: str, recursive: bool = False) -> list[str]:
     keys, token = [], None
     while True:
-        q = f"?list-type=2&delimiter=/&prefix={urllib.parse.quote(prefix)}"
+        q = f"?list-type=2{'' if recursive else '&delimiter=/'}&prefix={urllib.parse.quote(prefix)}"
         if token:
             q += "&continuation-token=" + urllib.parse.quote(token)
         root = ET.fromstring(urllib.request.urlopen(BUCKET + q, timeout=60).read())
@@ -96,6 +96,11 @@ def mirror(keys: list[str]) -> None:
     for d in sorted(mdl_dirs):
         for key in list_dir(d):
             fetch(key)
+            # An Isaac base material keeps its textures in a folder named after it
+            # (Metals/Aluminum_Cast.mdl -> Metals/Aluminum_Cast/*.png).
+            if key.endswith(".mdl"):
+                for tex in list_dir(key[:-4] + "/", recursive=True):
+                    fetch(tex)
     # The local resolver does not decode %20 in sublayer paths, so give every
     # directory with a space a %20 twin.
     for dirpath, dirnames, _ in os.walk(OUT):

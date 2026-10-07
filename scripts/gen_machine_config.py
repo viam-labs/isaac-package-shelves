@@ -118,6 +118,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             "attributes": {
                 "world": "sim-world",
                 "asset": "xarm6",
+                # the asset table still supplies variants/kinematics; the USD itself is the
+                # local mirror, so nothing streams from S3 while physics boots
+                "usd_path": str(REPO / "assets" / "mirror" / "Robots" / "Ufactory" / "xarm6" / "xarm6.usd"),
                 "prim_path": ARM_PRIM,
                 "kinematics_url": XARM6_KINEMATICS.as_uri(),
                 # The asset authors stiffness ~4e3 and damping ~2 (0.0 on joint 6): rings
@@ -190,10 +193,14 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),
              "env": {"ISAAC_PYTHON": str(ISAAC_PYTHON)}},
+            {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh")},
         ],
         "components": components,
         "services": [
             {"name": "motion", "api": "rdk:service:motion", "model": "rdk:builtin:builtin"},
+            {"name": "stocker", "api": "rdk:service:generic", "model": "viam-labs:package-shelf:stocker",
+             "attributes": {"world": "sim-world", "restock_on_start": cell.extras.get("restock_on_start", 1),
+                            "count": 12}},
         ],
     }
 

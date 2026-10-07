@@ -7,6 +7,11 @@
       "env": {
         "ISAAC_PYTHON": "/home/user/viam/isaac-arcade/.venv-isaac/bin/python"
       }
+    },
+    {
+      "type": "local",
+      "name": "package-shelf",
+      "executable_path": "/home/user/viam/isaac-package-shelf/module/run.sh"
     }
   ],
   "components": [
@@ -294,6 +299,7 @@
       "attributes": {
         "world": "sim-world",
         "asset": "xarm6",
+        "usd_path": "/home/user/viam/isaac-package-shelf/assets/mirror/Robots/Ufactory/xarm6/xarm6.usd",
         "prim_path": "/World/arm",
         "kinematics_url": "file:///home/user/viam/viam-ufactory-xarm/arm/xarm6_kinematics.json",
         "drive_stiffness": 100000.0,
@@ -908,6 +914,16 @@
       "name": "motion",
       "api": "rdk:service:motion",
       "model": "rdk:builtin:builtin"
+    },
+    {
+      "name": "stocker",
+      "api": "rdk:service:generic",
+      "model": "viam-labs:package-shelf:stocker",
+      "attributes": {
+        "world": "sim-world",
+        "restock_on_start": 1,
+        "count": 12
+      }
     }
   ]
 }

@@ -1,0 +1,118 @@
+"""viam-labs:package-shelf - the stocker service for the Isaac package-shelf cell.
+
+Model `viam-labs:package-shelf:stocker` (generic service). Depends on the erh:isaac-sim
+world component named by its `world` attribute and drives it through DoCommand.
+
+Attributes:
+  world (string, required)     - the erh:isaac-sim:world component
+  restock_on_start (int|null)  - seed to restock with once the world is up (null: don't)
+  count (int, default 12)      - packages per restock
+
+DoCommand:
+  {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"]}
+      -> the manifest: per package its recipient (from its label), shelf, level, planned
+         and settled pose. Ground truth for scoring a reader; never an input to one.
+  {"command": "manifest"}   -> the last restock's manifest
+  {"command": "obstacles"}  -> placed packages as world boxes, for a motion WorldState
+  {"command": "clear"}      -> park every package off the shelves
+"""
+
+import asyncio
+import sys
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Mapping, Optional, Sequence, Tuple
+
+from typing_extensions import Self
+from viam.components.generic import Generic as GenericComponent
+from viam.module.module import Module
+from viam.proto.app.robot import ServiceConfig
+from viam.proto.common import ResourceName
+from viam.resource.base import ResourceBase
+from viam.resource.easy_resource import EasyResource
+from viam.resource.types import Model, ModelFamily
+from viam.services.generic import Generic
+from viam.utils import ValueTypes, struct_to_dict
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "packages"))
+import stocker  # noqa: E402
+
+
+class Stocker(Generic, EasyResource):
+    MODEL: ClassVar[Model] = Model(ModelFamily("viam-labs", "package-shelf"), "stocker")
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self._world: Optional[GenericComponent] = None
+        self._count = 12
+        self._last: Optional[Dict[str, Any]] = None
+        self._lock = asyncio.Lock()
+
+    @classmethod
+    def new(cls, config: ServiceConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
+        # EasyResource.new does not call reconfigure for services
+        instance = super().new(config, dependencies)
+        instance.reconfigure(config, dependencies)
+        return instance
+
+    @classmethod
+    def validate_config(cls, config: ServiceConfig) -> Tuple[Sequence[str], Sequence[str]]:
+        attrs = struct_to_dict(config.attributes)
+        world = attrs.get("world")
+        if not world:
+            raise ValueError("stocker needs 'world': the erh:isaac-sim:world component")
+        return [str(world)], []
+
+    def reconfigure(self, config: ServiceConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> None:
+        attrs = struct_to_dict(config.attributes)
+        self._world = dependencies[GenericComponent.get_resource_name(str(attrs["world"]))]
+        self._count = int(attrs.get("count", 12))
+        seed = attrs.get("restock_on_start")
+        if seed is not None:
+            asyncio.get_event_loop().create_task(self._restock_on_start(int(seed)))
+
+    async def _restock_on_start(self, seed: int) -> None:
+        for _ in range(60):  # the world boots Isaac; wait for it to play
+            try:
+                status = await self._world.do_command({"command": "status"})
+                if status.get("booted") and status.get("playing"):
+                    break
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(5)
+        try:
+            await self._restock(seed, self._count, None)
+        except Exception:  # noqa: BLE001
+            self.logger.exception("restock on start failed")
+
+    async def _restock(self, seed, count, shelves):
+        async with self._lock:
+            self._last = await stocker.restock(self._world.do_command, seed, count, shelves)
+            self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
+                             self._last["count"], self._last["all_ok"])
+            return self._last
+
+    async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None,
+                         **kwargs) -> Mapping[str, ValueTypes]:
+        cmd = str(command.get("command", ""))
+        if cmd == "restock":
+            shelves = command.get("shelves")
+            return await self._restock(int(command.get("seed", 0)),
+                                       int(command.get("count", self._count)),
+                                       [str(s) for s in shelves] if shelves else None)
+        if cmd == "manifest":
+            return self._last or {"packages": []}
+        if cmd == "obstacles":
+            return {"obstacles": stocker.obstacle_boxes(self._last) if self._last else []}
+        if cmd == "clear":
+            pool = stocker.load_pool()
+            parks = stocker.park_positions(pool)
+            await self._world.do_command({"command": "place_props", "props": [
+                {"name": n, "position_mm": p, "yaw_deg": 0.0, "upright": True} for n, p in parks.items()]})
+            self._last = None
+            return {"cleared": len(parks)}
+        raise ValueError(f"unknown command {cmd!r}; supported: restock, manifest, obstacles, clear")
+
+
+if __name__ == "__main__":
+    asyncio.run(Module.run_from_registry())
