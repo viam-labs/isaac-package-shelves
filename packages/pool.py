@@ -29,9 +29,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-OUT_DIR = REPO / "assets" / "generated" / "packages"
+sys.path.insert(0, str(REPO / "shelf"))
+import spec  # noqa: E402
+
+OUT_DIR = spec.GENERATED / "packages"
 POOL_JSON = OUT_DIR / "pool.json"
-PROPS = REPO / "assets" / "mirror" / "Environments" / "Simple_Warehouse" / "Props"
+PROPS = spec.MIRROR / "Environments" / "Simple_Warehouse" / "Props"
 MM = 0.001
 LABEL_PROUD_MM = 0.3
 
@@ -228,7 +231,7 @@ def build(seed: int = 0) -> dict:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
     roster = labels.load_roster()
-    boot_labels = REPO / "assets" / "generated" / "labels" / "boot"
+    boot_labels = spec.GENERATED / "labels" / "boot"
     pool = {"slots": [], "seed": seed}
     for i, slot in enumerate(slots()):
         data = labels.draw_label_data(rng, roster, f"PKG-B{i:03d}", slot.label_stock)

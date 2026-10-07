@@ -27,8 +27,8 @@ sys.path.insert(0, str(REPO / "shelf"))
 import labels  # noqa: E402
 import spec  # noqa: E402
 
-POOL_JSON = REPO / "assets" / "generated" / "packages" / "pool.json"
-LABEL_ROOT = REPO / "assets" / "generated" / "labels"
+POOL_JSON = spec.GENERATED / "packages" / "pool.json"
+LABEL_ROOT = spec.GENERATED / "labels"
 
 POST_CLEAR_MM = 78.0       # keep packages off the posts (70 mm post + margin)
 GAP_MM = 15.0              # between neighbours on a level

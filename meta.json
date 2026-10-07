@@ -1,0 +1,22 @@
+{
+  "module_id": "build-on-viam-remote:package-shelf",
+  "visibility": "public_unlisted",
+  "url": "https://github.com/viam-labs/isaac-package-shelf",
+  "description": "Isaac Sim package-shelf cell: steel shelves, labelled packages, and the stocker service",
+  "models": [
+    {
+      "model": "build-on-viam-remote:package-shelf:stocker",
+      "api": "rdk:service:generic",
+      "short_description": "Restocks the simulated shelves with labelled packages and reports a manifest"
+    }
+  ],
+  "entrypoint": "module/run.sh",
+  "first_run": "module/first_run.sh",
+  "build": {
+    "build": "make module.tar.gz",
+    "path": "module.tar.gz",
+    "arch": [
+      "linux/amd64"
+    ]
+  }
+}

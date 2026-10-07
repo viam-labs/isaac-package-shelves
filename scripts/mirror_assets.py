@@ -9,7 +9,8 @@ An .mdl pulls sibling textures by name, so its whole directory is fetched.
 
 Run with the Isaac venv's python (it has pxr; no SimulationApp needed):
   ~/viam/isaac-arcade/.venv-isaac/bin/python scripts/mirror_assets.py Robots/Ufactory/xarm6/xarm6.usd ...
-Paths are relative to Assets/Isaac/6.1/Isaac/. Output: assets/mirror/<same path>.
+Paths are relative to Assets/Isaac/6.1/Isaac/. Output: $PKGSHELF_DATA/mirror/<same path>
+(default: the repo's assets/mirror/). --list FILE reads the paths from a file.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pxr import UsdUtils
 
 BUCKET = "https://omniverse-content-production.s3-us-west-2.amazonaws.com/"
 ROOT = "Assets/Isaac/6.1/Isaac/"
-OUT = Path(__file__).resolve().parent.parent / "assets" / "mirror"
+OUT = Path(os.environ.get("PKGSHELF_DATA") or (Path(__file__).resolve().parent.parent / "assets")) / "mirror"
 USD_EXT = (".usd", ".usda", ".usdc", ".usdz")
 
 
@@ -114,5 +115,11 @@ def mirror(keys: list[str]) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("paths", nargs="+", help="paths relative to Assets/Isaac/6.1/Isaac/")
-    mirror([ROOT + p for p in ap.parse_args().paths])
+    ap.add_argument("paths", nargs="*", help="paths relative to Assets/Isaac/6.1/Isaac/")
+    ap.add_argument("--list", help="a file of such paths, one per line (# comments)")
+    a = ap.parse_args()
+    paths = list(a.paths)
+    if a.list:
+        paths += [ln.split("#")[0].strip() for ln in Path(a.list).read_text().splitlines()
+                  if ln.split("#")[0].strip()]
+    mirror([ROOT + p for p in paths])

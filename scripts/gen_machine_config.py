@@ -37,7 +37,12 @@ TARGETS = {
            "isaac_python": Path("/opt/pkgshelf/isaac-venv/bin/python")},
 }
 ARM_PRIM = "/World/arm"
-D455_USD = REPO / "assets" / "mirror" / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
+D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
+ENGINE_NS = "build-on-viam-remote:isaac-sim"
+CELL_NS = "build-on-viam-remote:package-shelf"
+# Registry versions the "registry" target pins (unlisted prereleases under build-on-viam-remote)
+REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc0", "package-shelf": "0.1.0-rc0"}
+VM_DATA = Path("/opt/pkgshelf/data")
 
 
 def ov_yaw(deg: float) -> dict:
@@ -81,7 +86,7 @@ def obstacle_components(cell: spec.Cell) -> list:
 
 
 def package_props() -> list:
-    pool_json = REPO / "assets" / "generated" / "packages" / "pool.json"
+    pool_json = spec.GENERATED / "packages" / "pool.json"
     if not pool_json.exists():
         return []
     sys.path.insert(0, str(REPO / "packages"))
@@ -95,7 +100,7 @@ def package_props() -> list:
 
 def build(cell: spec.Cell, mock: bool) -> dict:
     (ax, ay, az), arm_yaw = cell.arm_base_mm()
-    stage = REPO / "assets" / "generated" / "cell.usda"
+    stage = spec.GENERATED / "cell.usda"
     tool = cell.extras.get("tool", {})
     cup_mm = float(tool.get("vacuum_length_mm", 48.0))
     tool_len_mm = 117.0 + cup_mm
@@ -114,7 +119,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
 
     components = [
         {
-            "name": "sim-world", "api": "rdk:component:generic", "model": "erh:isaac-sim:world",
+            "name": "sim-world", "api": "rdk:component:generic", "model": f"{ENGINE_NS}:world",
             "attributes": {
                 "mock": mock, "headless": True, "livestream": False,
                 "usd_stage": str(stage),
@@ -126,13 +131,13 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             },
         },
         {
-            "name": "arm", "api": "rdk:component:arm", "model": "erh:isaac-sim:arm",
+            "name": "arm", "api": "rdk:component:arm", "model": f"{ENGINE_NS}:arm",
             "attributes": {
                 "world": "sim-world",
                 "asset": "xarm6",
                 # the asset table still supplies variants/kinematics; the USD itself is the
                 # local mirror, so nothing streams from S3 while physics boots
-                "usd_path": str(REPO / "assets" / "mirror" / "Robots" / "Ufactory" / "xarm6" / "xarm6.usd"),
+                "usd_path": str(spec.MIRROR / "Robots" / "Ufactory" / "xarm6" / "xarm6.usd"),
                 "prim_path": ARM_PRIM,
                 "kinematics_url": XARM6_KINEMATICS.as_uri(),
                 # The asset authors stiffness ~4e3 and damping ~2 (0.0 on joint 6): rings
@@ -155,7 +160,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                       "orientation": ov_yaw(arm_yaw)},
         },
         {
-            "name": "gripper", "api": "rdk:component:gripper", "model": "erh:isaac-sim:gripper",
+            "name": "gripper", "api": "rdk:component:gripper", "model": f"{ENGINE_NS}:gripper",
             "attributes": {
                 "world": "sim-world",
                 "model": "as1200",
@@ -172,7 +177,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             "depends_on": ["arm"],
         },
         {
-            "name": "wrist-cam", "api": "rdk:component:camera", "model": "erh:isaac-sim:camera",
+            "name": "wrist-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
             "attributes": {
                 "world": "sim-world",
                 "parent_prim": f"{ARM_PRIM}/link6",
@@ -196,14 +201,14 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     tx, ty, _ = s.to_world((0.0, s.depth_mm / 2, 0.0))
     ex, ey, _ = s.to_world((-900.0, -1900.0, 0.0))
     components.append({
-        "name": "overview-cam", "api": "rdk:component:camera", "model": "erh:isaac-sim:camera",
+        "name": "overview-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
         "attributes": {"world": "sim-world", "position": [ex / 1000, ey / 1000, 1.9],
                        "target": [tx / 1000, ty / 1000, 0.85], "width": 1280, "height": 720,
                        "fov_deg": 60.0},
     })
     for name, pc in cell.extras.get("photo_cams", {}).items():
         components.append({
-            "name": name, "api": "rdk:component:camera", "model": "erh:isaac-sim:camera",
+            "name": name, "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
             "attributes": {"world": "sim-world", "position": pc["position"], "target": pc["target"],
                            "width": 1920, "height": 1080, "fov_deg": pc.get("fov_deg", 60.0)},
         })
@@ -217,18 +222,41 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         "components": components,
         "services": [
             {"name": "motion", "api": "rdk:service:motion", "model": "rdk:builtin:builtin"},
-            {"name": "stocker", "api": "rdk:service:generic", "model": "viam-labs:package-shelf:stocker",
+            {"name": "stocker", "api": "rdk:service:generic", "model": f"{CELL_NS}:stocker",
              "attributes": {"world": "sim-world", "restock_on_start": cell.extras.get("restock_on_start", 1),
                             "count": 12}},
         ],
     }
 
 
+def registry_modules(isaac_version: str) -> list:
+    """The two modules as registry entries (the erh way: the modules install themselves)."""
+    return [
+        {"type": "registry", "name": "isaac-sim", "module_id": ENGINE_NS,
+         "version": REGISTRY_VERSIONS["isaac-sim"],
+         "env": {"ISAAC_SIM_VERSION": isaac_version},
+         # first install downloads Isaac Sim (10 GB+) and may install the NVIDIA driver
+         "first_run_timeout": "2h0m0s"},
+        {"type": "registry", "name": "package-shelf", "module_id": CELL_NS,
+         "version": REGISTRY_VERSIONS["package-shelf"],
+         "env": {"PKGSHELF_DATA": str(VM_DATA)},
+         # downloads ~240 MB of Isaac assets and builds the stage and package pool
+         "first_run_timeout": "45m0s"},
+    ]
+
+
 def retarget(obj, target: str):
     """Rewrite every local path in the config to where it lives on TARGET."""
-    t = TARGETS[target]
-    swaps = [(str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
-             (str(REPO), str(t["repo"]))]
+    if target == "registry":
+        # data the cell module builds on the machine; kinematics are copied there by its
+        # first_run, since the module's own install directory is versioned
+        swaps = [(str(spec.MIRROR), str(VM_DATA / "mirror")),
+                 (str(spec.GENERATED), str(VM_DATA / "generated")),
+                 (str(XARM6_KINEMATICS), str(VM_DATA / "xarm6_kinematics.json"))]
+    else:
+        t = TARGETS[target]
+        swaps = [(str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
+                 (str(REPO), str(t["repo"]))]
     if isinstance(obj, dict):
         return {k: retarget(v, target) for k, v in obj.items()}
     if isinstance(obj, list):
@@ -245,9 +273,14 @@ if __name__ == "__main__":
     ap.add_argument("--cell", default=str(spec.CELL_JSON))
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--out", default=str(REPO / "configs" / "machine.json"))
-    ap.add_argument("--target", choices=sorted(TARGETS), default="local",
-                    help="where the cell runs: paths are rewritten for that host")
+    ap.add_argument("--target", choices=sorted(TARGETS) + ["registry"], default="local",
+                    help="where the cell runs: paths are rewritten for that host; 'registry' "
+                         "uses the published modules and the paths their first_run builds")
+    ap.add_argument("--isaac-version", default="6.1.0.0",
+                    help="registry target: ISAAC_SIM_VERSION for the engine module")
     a = ap.parse_args()
     cfg = retarget(build(spec.load(Path(a.cell)), a.mock), a.target)
+    if a.target == "registry":
+        cfg["modules"] = registry_modules(a.isaac_version)
     Path(a.out).write_text(json.dumps(cfg, indent=2) + "\n")
     print(f"wrote {a.out}: {len(cfg['components'])} components")

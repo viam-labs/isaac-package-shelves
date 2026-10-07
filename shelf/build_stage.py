@@ -26,9 +26,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spec  # noqa: E402
 
 REPO = spec.REPO
-PARTS = REPO / "assets" / "authored" / "shelf_parts.usdc"
-PARTS_META = REPO / "assets" / "authored" / "shelf_parts.json"
-OUT = REPO / "assets" / "generated" / "cell.usda"
+PARTS = spec.AUTHORED / "shelf_parts.usdc"
+PARTS_META = spec.AUTHORED / "shelf_parts.json"
+OUT = spec.GENERATED / "cell.usda"
 MM = 0.001
 
 

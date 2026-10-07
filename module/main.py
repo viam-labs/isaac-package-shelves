@@ -1,6 +1,6 @@
-"""viam-labs:package-shelf - the stocker service for the Isaac package-shelf cell.
+"""build-on-viam-remote:package-shelf - the stocker service for the Isaac package-shelf cell.
 
-Model `viam-labs:package-shelf:stocker` (generic service). Depends on the erh:isaac-sim
+Model `build-on-viam-remote:package-shelf:stocker` (generic service). Depends on the erh:isaac-sim
 world component named by its `world` attribute and drives it through DoCommand.
 
 Attributes:
@@ -39,7 +39,7 @@ import stocker  # noqa: E402
 
 
 class Stocker(Generic, EasyResource):
-    MODEL: ClassVar[Model] = Model(ModelFamily("viam-labs", "package-shelf"), "stocker")
+    MODEL: ClassVar[Model] = Model(ModelFamily("build-on-viam-remote", "package-shelf"), "stocker")
 
     def __init__(self, name: str) -> None:
         super().__init__(name)

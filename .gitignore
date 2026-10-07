@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 secrets/
 assets/generated/
+module.tar.gz

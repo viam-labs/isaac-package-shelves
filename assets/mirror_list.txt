@@ -1,0 +1,8 @@
+# Isaac 6.1 nucleus assets the cell uses (relative to Assets/Isaac/6.1/Isaac/).
+# scripts/mirror_assets.py --list assets/mirror_list.txt fetches them and what they use.
+Robots/Ufactory/xarm6/xarm6.usd
+Sensors/Intel/RealSense/rsd455.usd
+Environments/Simple_Warehouse/Props/SM_CardBoxA_01.usd
+Environments/Simple_Warehouse/Props/SM_CardBoxB_01.usd
+Environments/Simple_Warehouse/Props/SM_CardBoxC_01.usd
+Environments/Simple_Warehouse/Props/SM_CardBoxD_04.usd

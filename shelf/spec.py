@@ -18,6 +18,7 @@ Conventions
 from __future__ import annotations
 
 import json
+import os
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +26,13 @@ from typing import Dict, List, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
 CELL_JSON = REPO / "configs" / "cell.json"
+# Where downloaded (mirror/) and built (generated/) assets live. On a machine running the
+# registry module this is PKGSHELF_DATA (set in the module's env, e.g. /opt/pkgshelf/data);
+# in a checkout it defaults to the repo's assets/ directory.
+DATA = Path(os.environ.get("PKGSHELF_DATA") or (REPO / "assets"))
+MIRROR = DATA / "mirror"
+GENERATED = DATA / "generated"
+AUTHORED = REPO / "assets" / "authored"   # shipped with the code
 
 # Measured from the Isaac steel shelving asset (assets/authored/shelf_parts.json).
 POST_MM = 70.0          # angle-iron post footprint, square
