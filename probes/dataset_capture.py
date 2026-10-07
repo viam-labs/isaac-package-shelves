@@ -54,7 +54,8 @@ import stocker  # noqa: E402
 from label_read import CAM_THETA  # noqa: E402
 from viam_client import connect, package_world_state  # noqa: E402
 
-FIXED_CAMS = ["photo-hero", "photo-wide", "photo-front", "photo-side", "overview-cam"]
+FIXED_CAMS = ["photo-hero", "photo-wide", "photo-front", "photo-side", "overview-cam",
+              "data-a-low", "data-a-mid", "data-a-high", "data-b-low", "data-b-mid", "data-b-high"]
 HOME = [0.0, -60.0, -60.0, 0.0, 120.0, 0.0]
 PACKAGE_CLASS = {"small": "box", "medium": "box", "large": "box", "envelope": "envelope",
                  "mailer": "mailer"}
@@ -300,7 +301,8 @@ async def main():
                 await arm.move_to_joint_positions(JointPositions(values=step))
             manifest = await stock.do_command({"command": "restock", "seed": seed, "count": a.count,
                                                "wear": a.wear})
-            for cam in [c for c in a.fixed.split(",") if c]:
+            have = {n.name for n in robot.resource_names}
+            for cam in [c for c in a.fixed.split(",") if c and c in have]:
                 objs = await shoot(robot, world, cam, manifest, out, f"r{seed}_{cam}", a.overlay,
                                    {"view": "fixed"})
                 stats["images"] += 1
