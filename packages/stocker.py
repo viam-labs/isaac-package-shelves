@@ -138,6 +138,105 @@ def _tilt_deg(q_wxyz) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, zz))))
 
 
+def _letterbox(img, w_mm: float, h_mm: float, px_per_mm: float = 6.0):
+    """Fit IMG into a slot of w x h mm without distortion; transparent margins."""
+    from PIL import Image  # noqa: PLC0415
+
+    W, H = max(8, int(w_mm * px_per_mm)), max(8, int(h_mm * px_per_mm))
+    im = img.copy()
+    im.thumbnail((W, H), Image.LANCZOS)
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    out.alpha_composite(im.convert("RGBA"), ((W - im.width) // 2, (H - im.height) // 2))
+    return out
+
+
+def _covers(a: Dict[str, Any], b: Dict[str, Any], n: int = 15) -> float:
+    """Fraction of decal a's rectangle that decal b's rectangle covers (same face only)."""
+    if a["face"] != b["face"]:
+        return 0.0
+    import numpy as np  # noqa: PLC0415
+
+    ca, ua, va = (np.array(a[k]) for k in ("centre_mm", "u", "v"))
+    cb, ub, vb = (np.array(b[k]) for k in ("centre_mm", "u", "v"))
+    hit = 0
+    for i in range(n):
+        for j in range(n):
+            p = ca + ua * a["w"] * ((i + 0.5) / n - 0.5) + va * a["h"] * ((j + 0.5) / n - 0.5)
+            q = p - cb
+            hit += abs(q @ ub) <= b["w"] / 2 and abs(q @ vb) <= b["h"] / 2
+    return hit / (n * n)
+
+
+def dress(rng: random.Random, slot: Dict[str, Any], label_img, out_dir: Path, stem: str,
+          wear_scale: float = 1.0) -> List[Dict[str, Any]]:
+    """Choose what goes in each decal slot of one package and write its textures.
+
+    Returns one record per slot: its texture file, and for anything visible its class
+    (shipping_label / other_label / tape / grime / handwriting), what it is, the visible
+    part of the slot in uv (the alpha box: a torn corner shrinks it), and for the shipping
+    label the damage done to it."""
+    import wear  # noqa: PLC0415
+
+    decals = [dict(d) for d in slot["decals"]]
+    blank = str(Path(load_pool_meta()["blank"]))
+    label_slots = [d for d in decals if d["role"] == "label"]
+    # the shipping label: usually square-on at the front, sometimes not
+    ship_ok = [d for d in label_slots if d.get("ship_ok")]
+    weights = {"F0": 0.5, "F1": 0.12, "F2": 0.1, "F3": 0.1, "T0": 0.08, "L0": 0.05, "R0": 0.05,
+               "T1": 0.15, "T2": 0.15, "T3": 0.1}
+    ship = rng.choices(ship_ok, weights=[weights.get(d["name"], 0.2) for d in ship_ok])[0]
+    level = min(1.0, (rng.random() ** 1.6) * wear_scale)
+    worn, record = wear.degrade_label(label_img, rng, level)
+    ship.update({"class": "shipping_label", "kind": "shipping", "wear": record,
+                 "image": _letterbox(worn, ship["w"], ship["h"])})
+    # other labels: 0-3 of them, in slots other than the shipping label's
+    # a sticker may overlap the shipping label's edge (it happens) but not bury it
+    free = [d for d in label_slots if d is not ship and _covers(ship, d) <= 0.25]
+    rng.shuffle(free)
+    for d in free[:rng.choices([0, 1, 2, 3], weights=[0.25, 0.35, 0.25, 0.15])[0]]:
+        im, kind = wear.sticker(rng)
+        d.update({"class": "other_label", "kind": kind, "image": _letterbox(im, d["w"], d["h"])})
+    # handwriting in one more free slot, sometimes
+    rest = [d for d in free if "image" not in d]
+    if rest and rng.random() < 0.3:
+        d = rest[0]
+        d.update({"class": "handwriting", "kind": "marker",
+                  "image": _letterbox(wear.handwriting(rng), d["w"], d["h"])})
+    for d in decals:
+        if d["role"] == "tape" and rng.random() < (0.7 if d["name"] == "TAPE_TOP" else 0.3):
+            d.update({"class": "tape", "kind": "tape",
+                      "image": wear.tape(rng, int(d["w"] * 4), int(d["h"] * 4))})
+        elif d["role"] == "grime":
+            g = rng.random() * 0.9 * wear_scale
+            if g > 0.15:
+                d.update({"class": "grime", "kind": "grime", "level": round(g, 2),
+                          "image": wear.grime(rng, (768, max(64, int(768 * d["h"] / max(d["w"], 1)))), g)})
+    for d in decals:
+        im = d.pop("image", None)
+        if im is None:
+            d["file"] = blank
+            continue
+        f = out_dir / f"{stem}_{d['name']}.png"
+        im.save(f)
+        d["file"] = str(f)
+        d["uv_bbox"] = [round(v, 4) for v in (wear.alpha_bbox_uv(im) or [0, 0, 0, 0])]
+    return decals
+
+
+def load_pool_meta(path: Path = POOL_JSON) -> Dict[str, Any]:
+    return json.loads(path.read_text())
+
+
+def _prune_old_restocks(keep: int = 3) -> None:
+    """Restocks write ~10-20 MB of textures each; keep the last few (Isaac may still be
+    reading the current one)."""
+    import shutil  # noqa: PLC0415
+
+    dirs = sorted((p for p in LABEL_ROOT.glob("r*") if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    for p in dirs[:-keep]:
+        shutil.rmtree(p, ignore_errors=True)
+
+
 async def _survey(do_command, placements, by_name, truth) -> List[Dict[str, Any]]:
     poses = await do_command({"command": "prop_poses", "names": [p.slot for p in placements]})
     poses = poses.get("props", poses)
@@ -166,7 +265,8 @@ async def _survey(do_command, placements, by_name, truth) -> List[Dict[str, Any]
 
 async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
                   seed: int, count: int = 12, shelves: Optional[List[str]] = None,
-                  settle_s: float = 2.5, cell: Optional[spec.Cell] = None) -> Dict[str, Any]:
+                  settle_s: float = 2.5, cell: Optional[spec.Cell] = None,
+                  wear_scale: float = 1.0) -> Dict[str, Any]:
     cell = cell or spec.load()
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
@@ -176,17 +276,23 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
     roster = labels.load_roster()
     out_dir = LABEL_ROOT / restock_id
 
-    # 1. fresh labels, new file names (RTX caches textures by path)
-    textures, truth = [], {}
+    # 1. dress every placed package: fresh textures under new file names (RTX caches by
+    #    path), set on both the colour and the coverage input of each decal slot
+    textures, truth, dressing = [], {}, {}
+    out_dir.mkdir(parents=True, exist_ok=True)
     for n, p in enumerate(placements):
         slot = by_name[p.slot]
         data = labels.draw_label_data(rng, roster, f"PKG-{seed:04d}-{n:02d}", slot["label_stock"])
-        png = labels.write_label(data, out_dir)
-        textures.append({"shader": f"/World/{p.slot}/{slot['label_shader']}",
-                         "input": "diffuse_texture", "file": str(png)})
         truth[p.slot] = asdict(data)
+        decals = dress(rng, slot, labels.render_label(data), out_dir, f"{n:02d}_{p.slot}", wear_scale)
+        dressing[p.slot] = decals
+        for d in decals:
+            for inp in ("diffuse_texture", "opacity_texture"):
+                textures.append({"shader": f"/World/{p.slot}/{d['shader']}", "input": inp,
+                                 "file": d["file"]})
     if textures:
         await do_command({"command": "set_textures", "textures": textures})
+    _prune_old_restocks(keep=3)
 
     # 2. park everything not used, then place the chosen ones
     used = {p.slot for p in placements}
@@ -215,6 +321,7 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
             attempts[n] += 1
     for m in manifest:
         m["attempts"] = attempts[m["slot"]]
+        m["decals"] = dressing[m["slot"]]
     result = {"restock_id": restock_id, "seed": seed, "count": len(placements),
               "place_report": placed if not isinstance(placed, list) else
               {"n": len(placed), "sample": placed[:2]},

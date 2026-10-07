@@ -7,9 +7,11 @@ Attributes:
   world (string, required)     - the erh:isaac-sim:world component
   restock_on_start (int|null)  - seed to restock with once the world is up (null: don't)
   count (int, default 12)      - packages per restock
+  wear (float, default 1.0)    - how worn packages are: 0 pristine, 1 the full range of
+                                 dirty, torn, taped and over-stickered, >1 harsher
 
 DoCommand:
-  {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"]}
+  {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"], "wear": 1.0}
       -> the manifest: per package its recipient (from its label), shelf, level, planned
          and settled pose. Ground truth for scoring a reader; never an input to one.
   {"command": "manifest"}   -> the last restock's manifest
@@ -46,6 +48,7 @@ class Stocker(Generic, EasyResource):
         self._world: Optional[GenericComponent] = None
         self._count = 12
         self._last: Optional[Dict[str, Any]] = None
+        self._wear = 1.0
         self._lock = asyncio.Lock()
 
     @classmethod
@@ -67,6 +70,8 @@ class Stocker(Generic, EasyResource):
         attrs = struct_to_dict(config.attributes)
         self._world = dependencies[GenericComponent.get_resource_name(str(attrs["world"]))]
         self._count = int(attrs.get("count", 12))
+        # how hard packages are worn: 0 pristine .. 1 (default) the full range, >1 harsher
+        self._wear = float(attrs.get("wear", 1.0))
         seed = attrs.get("restock_on_start")
         if seed is not None:
             asyncio.get_event_loop().create_task(self._restock_on_start(int(seed)))
@@ -85,9 +90,10 @@ class Stocker(Generic, EasyResource):
         except Exception:  # noqa: BLE001
             self.logger.exception("restock on start failed")
 
-    async def _restock(self, seed, count, shelves):
+    async def _restock(self, seed, count, shelves, wear=None):
         async with self._lock:
-            self._last = await stocker.restock(self._world.do_command, seed, count, shelves)
+            self._last = await stocker.restock(self._world.do_command, seed, count, shelves,
+                                               wear_scale=self._wear if wear is None else wear)
             self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
                              self._last["count"], self._last["all_ok"])
             return self._last
@@ -99,7 +105,8 @@ class Stocker(Generic, EasyResource):
             shelves = command.get("shelves")
             return await self._restock(int(command.get("seed", 0)),
                                        int(command.get("count", self._count)),
-                                       [str(s) for s in shelves] if shelves else None)
+                                       [str(s) for s in shelves] if shelves else None,
+                                       float(command.get("wear", self._wear)))
         if cmd == "manifest":
             return self._last or {"packages": []}
         if cmd == "obstacles":

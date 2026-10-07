@@ -22,6 +22,7 @@ Local frame: origin at the bottom centre, x across, y depth, z up. The label fac
 from __future__ import annotations
 
 import json
+import math
 import random
 import sys
 from dataclasses import asdict, dataclass
@@ -124,7 +125,7 @@ def label_size_mm(slot: Slot):
     return w * k, h * k
 
 
-def build_slot(slot: Slot, label_png: Path) -> Path:
+def build_slot(slot: Slot, blank_png: Path, tint=None, desat: float = 0.0) -> Path:
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
     path = OUT_DIR / f"{slot.name}.usda"
@@ -170,6 +171,24 @@ def build_slot(slot: Slot, label_png: Path) -> Path:
         mat.CreateSurfaceOutput("mdl").ConnectToSource(sh.ConnectableAPI(), "out")
         return mat
 
+    def pbr_opacity(path_, texture, roughness):
+        """A decal material: colour and coverage both from the texture's RGBA, so a torn
+        label shows the carton through the tear and clear tape shows what is under it."""
+        mat = UsdShade.Material.Define(st, path_)
+        sh = UsdShade.Shader.Define(st, f"{path_}/Shader")
+        sh.SetSourceAsset(Sdf.AssetPath("OmniPBR.mdl"), "mdl")
+        sh.SetSourceAssetSubIdentifier("OmniPBR", "mdl")
+        tex = Sdf.AssetPath(str(texture))
+        sh.CreateInput("diffuse_texture", Sdf.ValueTypeNames.Asset).Set(tex)
+        sh.CreateInput("enable_opacity", Sdf.ValueTypeNames.Bool).Set(True)
+        sh.CreateInput("enable_opacity_texture", Sdf.ValueTypeNames.Bool).Set(True)
+        sh.CreateInput("opacity_texture", Sdf.ValueTypeNames.Asset).Set(tex)
+        sh.CreateInput("opacity_mode", Sdf.ValueTypeNames.Int).Set(0)   # mono_alpha
+        sh.CreateInput("opacity_threshold", Sdf.ValueTypeNames.Float).Set(0.0)
+        sh.CreateInput("reflection_roughness_constant", Sdf.ValueTypeNames.Float).Set(roughness)
+        mat.CreateSurfaceOutput("mdl").ConnectToSource(sh.ConnectableAPI(), "out")
+        return mat
+
     # visual
     if slot.base in CARTONS:
         vis = UsdGeom.Xform.Define(st, "/Package/Visual")
@@ -194,52 +213,170 @@ def build_slot(slot: Slot, label_png: Path) -> Path:
             pbr("/Package/Looks/Paper", colour=slot.color, roughness=rough))
         # The collider is thicker than the envelope; the envelope sits at the bottom of it.
 
-    # label decal
-    lw, lh = (v * MM for v in label_size_mm(slot))
-    proud = LABEL_PROUD_MM * MM
-    if slot.label_face == "-y":
-        c = (0.0, -y / 2 - proud, z * 0.5)
-        pts = [(-lw / 2, 0, -lh / 2), (lw / 2, 0, -lh / 2), (lw / 2, 0, lh / 2), (-lw / 2, 0, lh / 2)]
-        normal = (0, -1, 0)
-    else:
-        top = (slot.visual_thickness_mm or slot.dims_mm[2]) * MM
-        c = (0.0, 0.0, top + proud)
-        # landscape across x, text reading from the front (-y) edge
-        pts = [(-lw / 2, -lh / 2, 0), (lw / 2, -lh / 2, 0), (lw / 2, lh / 2, 0), (-lw / 2, lh / 2, 0)]
-        normal = (0, 0, 1)
-    lab = UsdGeom.Mesh.Define(st, "/Package/Label")
-    lab.AddTranslateOp().Set(Gf.Vec3d(*c))
-    lab.CreatePointsAttr([Gf.Vec3f(*p) for p in pts])
-    lab.CreateFaceVertexCountsAttr([4])
-    lab.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
-    lab.CreateNormalsAttr([Gf.Vec3f(*normal)] * 4)
-    lab.CreateExtentAttr([Gf.Vec3f(*[min(p[i] for p in pts) for i in range(3)]),
-                          Gf.Vec3f(*[max(p[i] for p in pts) for i in range(3)])])
-    st_pv = UsdGeom.PrimvarsAPI(lab).CreatePrimvar(
-        "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex)
-    st_pv.Set(Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)]))
-    UsdShade.MaterialBindingAPI.Apply(lab.GetPrim()).Bind(
-        pbr("/Package/Looks/LabelMat", texture=label_png, roughness=0.7))
+    # decal slots: labels, stickers, tape, grime (see decal_layout)
+    UsdGeom.Scope.Define(st, "/Package/Decals")
+    for d in decal_layout(slot):
+        _author_decal(st, d, blank_png, pbr_opacity)
+    # carton shade: the scanned cartons are all one colour; a per-slot tint and
+    # desaturation spreads them from pale to dark kraft
+    if slot.base in CARTONS and tint is not None:
+        for prim in Usd.PrimRange(st.GetPrimAtPath("/Package/Visual/Carton")):
+            if prim.GetTypeName() == "Shader":
+                sh = UsdShade.Shader(prim)
+                if sh.GetInput("BaseColor_Tint"):
+                    sh.GetInput("BaseColor_Tint").Set(Gf.Vec4f(*tint, 1.0))  # an RGBA input
+                if sh.GetInput("Desaturation"):
+                    sh.GetInput("Desaturation").Set(float(desat))
     st.GetRootLayer().Save()
     return path
 
 
+# ---------------------------------------------------------------------------
+# decal slots
+# ---------------------------------------------------------------------------
+
+# depth of each layer above its face (mm): grime on the board, labels on that, tape over all
+GRIME_MM, LABEL_BASE_MM, LABEL_STEP_MM, TAPE_MM = 0.2, 0.4, 0.1, 1.2
+FACES = {  # normal, u (right as you look at the face), v (up as you look at it)
+    "front": ((0, -1, 0), (1, 0, 0), (0, 0, 1)),
+    "back": ((0, 1, 0), (-1, 0, 0), (0, 0, 1)),
+    "left": ((-1, 0, 0), (0, -1, 0), (0, 0, 1)),
+    "right": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    "top": ((0, 0, 1), (1, 0, 0), (0, 1, 0)),
+}
+
+
+def _face_box(slot: Slot, face: str):
+    """Face width, height (mm) and its centre in the package frame (origin bottom centre)."""
+    dx, dy, dz = slot.dims_mm
+    top = slot.visual_thickness_mm or dz
+    return {"front": (dx, dz, (0, -dy / 2, dz / 2)), "back": (dx, dz, (0, dy / 2, dz / 2)),
+            "left": (dy, dz, (-dx / 2, 0, dz / 2)), "right": (dy, dz, (dx / 2, 0, dz / 2)),
+            "top": (dx, dy, (0, 0, top))}[face]
+
+
+def decal_layout(slot: Slot) -> list:
+    """Every decal slot of a package: where it sits, how it is turned, what may go in it.
+    role: label (shipping label or a sticker), tape, grime. Positions are fractions of the
+    face; rot is the in-plane rotation (deg, counter-clockwise as you look at the face)."""
+    from labels import STOCK_IN  # noqa: PLC0415
+
+    sw, sh = (v * 25.4 for v in STOCK_IN[slot.label_stock])
+    flat = slot.label_face == "+z"
+    out = []
+
+    def label_slot(name, face, fx, fy, rot, k, ship_ok=True):
+        fw, fh, _ = _face_box(slot, face)
+        w, h = (sh, sw) if abs(rot) % 180 == 90 else (sw, sh)   # the face extent it needs
+        f = min(1.0, 0.85 * fw / w, 0.85 * fh / h) * k
+        out.append({"name": name, "role": "label", "face": face, "fx": fx, "fy": fy, "rot": rot,
+                    "w": sw * f, "h": sh * f, "ship_ok": ship_ok})
+
+    def sticker_slot(name, face, fx, fy, rot, frac=0.38):
+        fw, fh, _ = _face_box(slot, face)
+        e = min(fw, fh) * frac
+        out.append({"name": name, "role": "label", "face": face, "fx": fx, "fy": fy, "rot": rot,
+                    "w": e * 1.4, "h": e, "ship_ok": False})
+
+    if not flat:
+        label_slot("F0", "front", 0.5, 0.5, 0, 1.0)
+        label_slot("F1", "front", 0.42, 0.55, 12, 0.85)
+        label_slot("F2", "front", 0.55, 0.5, -90, 0.9)
+        label_slot("F3", "front", 0.5, 0.48, 180, 0.9)
+        sticker_slot("F4", "front", 0.22, 0.75, -6)
+        sticker_slot("F5", "front", 0.78, 0.25, 8)
+        label_slot("T0", "top", 0.5, 0.45, 0, 0.9)
+        sticker_slot("T1", "top", 0.3, 0.7, 25)
+        label_slot("L0", "left", 0.5, 0.5, 0, 0.9)
+        label_slot("R0", "right", 0.5, 0.5, 0, 0.9)
+        fw, fh, _ = _face_box(slot, "top")
+        out.append({"name": "TAPE_TOP", "role": "tape", "face": "top", "fx": 0.5, "fy": 0.5,
+                    "rot": 90, "w": slot.dims_mm[1], "h": 48.0})
+        fw, fh, _ = _face_box(slot, "front")
+        out.append({"name": "TAPE_FRONT", "role": "tape", "face": "front", "fx": 0.5, "fy": 0.82,
+                    "rot": 90, "w": 0.36 * fh, "h": 48.0})
+        for face in ("front", "top", "left", "right"):
+            fw, fh, _ = _face_box(slot, face)
+            out.append({"name": f"G_{face.upper()}", "role": "grime", "face": face,
+                        "fx": 0.5, "fy": 0.5, "rot": 0, "w": fw, "h": fh})
+    else:
+        label_slot("T0", "top", 0.5, 0.5, 0, 1.0)
+        label_slot("T1", "top", 0.45, 0.55, 15, 0.85)
+        label_slot("T2", "top", 0.5, 0.5, 180, 0.9)
+        label_slot("T3", "top", 0.55, 0.45, -90, 0.8)
+        sticker_slot("T4", "top", 0.25, 0.8, -10, 0.3)
+        sticker_slot("T5", "top", 0.75, 0.2, 6, 0.3)
+        out.append({"name": "TAPE_TOP", "role": "tape", "face": "top", "fx": 0.5, "fy": 0.15,
+                    "rot": 0, "w": 0.7 * slot.dims_mm[0], "h": 40.0})
+        fw, fh, _ = _face_box(slot, "top")
+        out.append({"name": "G_TOP", "role": "grime", "face": "top", "fx": 0.5, "fy": 0.5,
+                    "rot": 0, "w": fw, "h": fh})
+    # depth order within a face: labels stack in slot order
+    seq = {}
+    for d in out:
+        if d["role"] == "grime":
+            d["off"] = GRIME_MM
+        elif d["role"] == "tape":
+            d["off"] = TAPE_MM
+        else:
+            n = seq.get(d["face"], 0)
+            seq[d["face"]] = n + 1
+            d["off"] = LABEL_BASE_MM + LABEL_STEP_MM * n
+    # geometry in the package frame (mm): centre, unit u/v after rotation, normal
+    for d in out:
+        n, u, v = FACES[d["face"]]
+        fw, fh, c = _face_box(slot, d["face"])
+        a = math.radians(d["rot"])
+        ur = [u[i] * math.cos(a) + v[i] * math.sin(a) for i in range(3)]
+        vr = [-u[i] * math.sin(a) + v[i] * math.cos(a) for i in range(3)]
+        centre = [c[i] + u[i] * (d["fx"] - 0.5) * fw + v[i] * (d["fy"] - 0.5) * fh + n[i] * d["off"]
+                  for i in range(3)]
+        d.update({"centre_mm": [round(x, 3) for x in centre], "u": [round(x, 6) for x in ur],
+                  "v": [round(x, 6) for x in vr], "normal": list(n),
+                  "shader": f"Decals/{d['name']}/Looks/Mat/Shader"})
+    return out
+
+
+def _author_decal(st, d, blank_png, pbr_opacity):
+    from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
+
+    path = f"/Package/Decals/{d['name']}"
+    mesh = UsdGeom.Mesh.Define(st, f"{path}/Quad")
+    c, u, v = d["centre_mm"], d["u"], d["v"]
+    hw, hh = d["w"] / 2, d["h"] / 2
+    pts = [[(c[i] + su * hw * u[i] + sv * hh * v[i]) * MM for i in range(3)]
+           for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    mesh.CreatePointsAttr([Gf.Vec3f(*p) for p in pts])
+    mesh.CreateFaceVertexCountsAttr([4])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    mesh.CreateNormalsAttr([Gf.Vec3f(*d["normal"])] * 4)
+    mesh.CreateExtentAttr([Gf.Vec3f(*[min(p[i] for p in pts) for i in range(3)]),
+                           Gf.Vec3f(*[max(p[i] for p in pts) for i in range(3)])])
+    pv = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                 UsdGeom.Tokens.vertex)
+    pv.Set(Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)]))
+    rough = {"tape": 0.18, "grime": 0.9}.get(d["role"], 0.7)
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(
+        pbr_opacity(f"{path}/Looks/Mat", blank_png, rough))
+
+
 def build(seed: int = 0) -> dict:
     sys.path.insert(0, str(HERE))
-    import labels  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
-    roster = labels.load_roster()
-    boot_labels = spec.GENERATED / "labels" / "boot"
-    pool = {"slots": [], "seed": seed}
-    for i, slot in enumerate(slots()):
-        data = labels.draw_label_data(rng, roster, f"PKG-B{i:03d}", slot.label_stock)
-        png = labels.write_label(data, boot_labels)
-        usd = build_slot(slot, png)
-        pool["slots"].append({**asdict(slot), "usd": str(usd),
-                              "label_shader": "Looks/LabelMat/Shader",
-                              "label_mm": [round(v, 1) for v in label_size_mm(slot)]})
+    decal_dir = spec.GENERATED / "decals"
+    decal_dir.mkdir(parents=True, exist_ok=True)
+    blank = decal_dir / "blank.png"
+    Image.new("RGBA", (4, 4), (0, 0, 0, 0)).save(blank)
+    pool = {"slots": [], "seed": seed, "blank": str(blank)}
+    for slot in slots():
+        tint = (rng.uniform(0.82, 1.08), rng.uniform(0.78, 1.0), rng.uniform(0.7, 0.98))
+        desat = rng.uniform(0.0, 0.35)
+        usd = build_slot(slot, blank, tint, desat)
+        pool["slots"].append({**asdict(slot), "usd": str(usd), "decals": decal_layout(slot),
+                              "tint": [round(t, 3) for t in tint], "desaturation": round(desat, 3)})
     POOL_JSON.write_text(json.dumps(pool, indent=1))
     return pool
 
@@ -248,4 +385,4 @@ if __name__ == "__main__":
     p = build()
     print(f"wrote {len(p['slots'])} package USDs to {OUT_DIR}")
     for s in p["slots"]:
-        print(f"  {s['name']:12s} {s['kind']:8s} {s['dims_mm']} {s['mass_kg']} kg label {s['label_mm']}")
+        print(f"  {s['name']:12s} {s['kind']:8s} {s['dims_mm']} {s['mass_kg']} kg, {len(s['decals'])} decal slots")
