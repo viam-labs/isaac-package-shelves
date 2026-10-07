@@ -287,6 +287,8 @@ for P6.
 | Scaled cartons look stretched | Scale caps per base asset; pick the nearest base asset |
 | Disk: 27 GB free (98% full) | Mirror only the used layers (QC cell: 1 GB → 171 MB). Captures go to `.scratch` and get pruned. |
 | RAM 30 GB, ~18 GB available, guard OOM-kills at 14 GB | One Isaac at a time. If the QC cell is up, ask before stopping it. |
+| Surface gripper silently stays Open: PhysX won't joint a cup to a body inside an articulation, and the shipped UFACTORY gripper on `link6` may be what the cup's raycast hits first | **Deactivate** (not just hide) `/UF_ROBOT/gripper`. Packages are plain rigid bodies, never articulations. Before trusting any failed grasp, `raycast` from the cup to see what PhysX sees. G5a starts with that raycast. |
+| Lens offset ≠ tool standoff (the engine session once put a RealSense 320 mm down the tool axis, inside the part) | `shelf_spec.py` keeps flange→cup-face and flange→lens as separate named numbers; G5b checks the camera's world pose with `prim_poses` |
 | AS1200 is unidentified | A parameterised spec; use the UFACTORY xArm vacuum gripper's dimensions until you confirm |
 
 ## 9. Open questions for you
