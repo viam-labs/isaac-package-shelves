@@ -70,6 +70,19 @@ def obstacle_components(cell: spec.Cell) -> list:
     return comps
 
 
+def package_props() -> list:
+    pool_json = REPO / "assets" / "generated" / "packages" / "pool.json"
+    if not pool_json.exists():
+        return []
+    sys.path.insert(0, str(REPO / "packages"))
+    import stocker  # noqa: PLC0415
+
+    pool = stocker.load_pool(pool_json)
+    parks = stocker.park_positions(pool)
+    return [{"name": s["name"], "type": "usd", "usd_path": s["usd"],
+             "position": [v / 1000.0 for v in parks[s["name"]]]} for s in pool]
+
+
 def build(cell: spec.Cell, mock: bool) -> dict:
     (ax, ay, az), arm_yaw = cell.arm_base_mm()
     stage = REPO / "assets" / "generated" / "cell.usda"
@@ -95,6 +108,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "usd_stage": str(stage),
                 "ground": {"kind": "none"},  # the stage authors its own floor + collider
                 "boot_timeout_sec": 600,
+                # The package pool, all parked on the floor behind the station at boot; the
+                # stocker relabels and places them (packages/stocker.py).
+                "props": package_props(),
             },
         },
         {
