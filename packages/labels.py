@@ -132,7 +132,7 @@ def render_label(data: LabelData) -> Image.Image:
     y += rule + (20 if big else 12)
 
     # Codes: DataMatrix (package id) at right, Code128 (tracking) across the bottom.
-    dm = _barcode(data.package_id, zxingcpp.BarcodeFormat.DataMatrix, 12 if big else 7)
+    dm = _barcode(data.package_id, zxingcpp.BarcodeFormat.DataMatrix, 16 if big else 12)
     if big:
         im.paste(dm, (W - m - dm.width, y))
         d.text((m, y + 10), "PKG", font=_font("LiberationSans-Bold.ttf", 40), fill="black")

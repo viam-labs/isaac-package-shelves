@@ -1,4 +1,7 @@
-# isaac-package-shelf — plan (rev 2: advisor + Fable review)
+# isaac-package-shelf — plan (rev 3)
+
+Rev 3 folds in the advisor review, the Fable review (`docs/reviews/fable-rev1.md`), and notes
+from the session that maintains `viam-isaac-sim`.
 
 A photorealistic Isaac Sim 6.1 cell, driven through Viam, of a mailroom shelf. The goal of the
 wider programme: a mobile robot (xArm6 on a mobile base, base camera and wrist camera) finds
@@ -8,17 +11,17 @@ a Slack message that their package has arrived.
 **This round** builds the sim and the Viam machine only:
 
 1. A 3 ft wide × 2 ft deep shelf (914 × 610 mm), photorealistic, built from Isaac assets.
-2. Boxes and envelopes with readable shipping labels, generated at random onto the shelf
-   from a seed.
+2. Boxes and envelopes with readable shipping labels, staged at random on the shelf from a
+   seed.
 3. A fixed table in front of the shelf, carrying an xArm6 with a vacuum gripper (the
    "AS1200", see Open question 1) and a RealSense on the wrist.
 4. A Viam machine in the `build-on-viam-remote` org whose modules drive the arm and the
-   gripper, serve the cameras, and include the shelf, the table and the floor as collision
+   gripper, serve the cameras, and include the shelf (with the table and floor) as collision
    geometry the motion service plans around.
 
-The mobile base, label reading (OCR and barcode decoding), recipient lookup and Slack messages
-come in later rounds. Decisions this round makes so those rounds are cheap are marked
-**[future]**.
+Out of scope this round: the mobile base, label reading (OCR and barcode), recipient lookup,
+Slack, and picking packages off the shelf. Decisions that keep those later rounds cheap are
+marked **[future]**.
 
 ---
 
@@ -26,282 +29,246 @@ come in later rounds. Decisions this round makes so those rounds are cheap are m
 
 | Need | Existing piece | Status |
 |---|---|---|
-| Isaac boot, sim loop, Viam module plumbing | `erh:isaac-sim` (`~/viam/viam-isaac-sim`, viam-labs; run as a local module from `run.sh`) | Works: QC cell, 13/13 cycles |
-| Arm from any USD + any kinematics | `erh:isaac-sim:arm` with `usd_path` + `kinematics_url` (file://) | Proven on UR5e only |
-| Suction gripper | `erh:isaac-sim:gripper` (Isaac surface gripper, `parent_prim`, offset, force limits, capsule geometry) | Works on UR5e |
-| Wrist camera | `erh:isaac-sim:camera` with `parent_prim` + `local_position` | RGB only; `get_point_cloud` raises |
-| Props from USD with scale, mass, yaw, colliders | world `props` attribute | Works |
-| Runtime placement of props | world DoCommand `place_prop(s)`, `prop_poses`, `obstacles`, `raycast`, `prim_bounds` | Works |
+| Isaac boot, sim loop, Viam module plumbing | `erh:isaac-sim` (`viam-isaac-sim`, run as a local module from `run.sh`) | Works: QC cell, 13/13 cycles |
+| Arm from any USD + any kinematics | `erh:isaac-sim:arm` with `usd_path`, `kinematics_url` (file://), `end_effector_prim`, joint-limit clamp | Proven on UR5e only |
+| Suction gripper | `erh:isaac-sim:gripper` (Isaac surface gripper; `parent_prim`, `offset` in the parent prim's frame, force limits, capsule geometry only) | Works on UR5e |
+| Wrist camera | `erh:isaac-sim:camera` with `parent_prim` + `local_position` | RGB only; `get_point_cloud` raises; `get_images` is hard-coded to JPEG q90, so measurements use `get_image` PNG |
+| Props from USD with scale, mass, yaw, colliders | world `props` attribute | Scale and mass are honoured **at spawn only** |
+| Runtime placement | world DoCommand `place_props` (position + yaw only), `prop_poses`, `prim_poses` (gives axes too), `obstacles`, `raycast`, `prim_bounds` | Works |
 | Resource guard (RAM cap, GPU kill, no /tmp) | `~/viam/isaac-arcade/scripts/run_guarded.sh` | Required for every Isaac launch |
-| Isaac 6.1 interpreter | `~/viam/isaac-arcade/.venv-isaac` | 5.1 crashes on driver 595 |
+| Isaac 6.1 interpreter (also has standalone `pxr`) | `~/viam/isaac-arcade/.venv-isaac` | 5.1 crashes on driver 595 |
 
-Isaac 6.1 nucleus assets this round uses (all confirmed in the 6.1 S3 listing,
-`.scratch/catalog/usd_keys.txt`):
+Engine changes go into `viam-isaac-sim` on branch `xarm6-package-shelf` in its own **git
+worktree** (`~/viam/wt-isaac-sim-xarm6`). The shared `~/viam/viam-isaac-sim` checkout is
+never touched, because another live session works in it on `gripper`. Planned changes:
 
-| Role | Asset |
-|---|---|
-| Arm | `Robots/Ufactory/xarm6/xarm6.usd` |
-| Wrist camera body | `Robots/NVIDIA/Kaya/props/realsense.usd` (D435-shaped visual) |
-| Shelf (candidates) | `IsaacLab/Arena/.../vomp/wireshelving_a01/wireshelving_a01.usd` (chrome wire shelving, the usual 36 × 24 in mailroom unit), fallback `.../heavydutysteelshelving_a01`, `Environments/Simple_Warehouse/Props/SM_RackShelf_01.usd` |
-| Boxes | `Environments/Simple_Warehouse/Props/SM_CardBox{A,B,C,D}_0*` (photoreal corrugated cartons with tape) |
-| Table | `Environments/Office/Props/SM_TableA..D` / `SM_StandTableWork` (pick by measured top height and footprint) |
-| Room | `Environments/Simple_Warehouse` floor and wall pieces, or a dome light (HDRI) plus a floor; whichever renders cleaner at wrist-camera range |
-| [future] Mobile base | `Robots/Clearpath/RidgebackUr` (holonomic base already carrying an arm), `Robots/NVIDIA/NovaCarter` |
+- an `xarm6` entry in `KNOWN_ASSETS`: USD, kinematics, the measured `link6 → gripper_mount`
+  transform, joint limits, and the deactivation of the bundled UFACTORY parallel gripper,
+- an `as1200` gripper spec beside `EPICK`. `surface_gripper.py` derives its default shear
+  limit from EPICK's cups (4 × 153 N × 0.5 = 305.6 N), so a second spec silently makes that
+  default wrong for one of the two. `gripper_limits(attrs)` must take the spec instead of a
+  module-level constant,
+- a DoCommand to set the texture file on one prim's material (for relabelling). It goes
+  **after `add_usd` at the end** of the `world.py` dispatch chain, taking the other branch's
+  supported-commands string, so the two branches don't conflict on every rebase,
+- only if G2's one-joint checks show inverted joints: a per-joint sign/offset map. The engine
+  has none today.
 
-Arm kinematics: `~/viam/viam-ufactory-xarm/arm/xarm6_kinematics.json` (the file the real
-`viam:ufactory:xArm6` serves). Using the same file means a program written against the sim
-plans the same way against the real arm.
+Assets (confirmed in the 6.1 S3 listing `.scratch/catalog/usd_keys.txt`, mirrored with
+`scripts/mirror_assets.py`, measured offline with `pxr`):
 
-Isaac has no envelopes. Envelopes and padded mailers are authored here: a thin box with a
-rounded-edge mesh, a kraft-paper or white-poly PBR material, and the label decal.
+| Role | Asset | Native size (mm) | Use |
+|---|---|---|---|
+| Shelf | `IsaacLab/Arena/.../vomp/heavydutysteelshelving_a01` | 462 D × 920 W × 1829 H | **Chosen.** Width matches 914. Depth needs 462 → 610: move the back posts and stretch only the decks, rather than scaling the posts. Height = 6 ft. |
+| (rejected) | `wireshelving_a01` 464 × 766 × 870; `SM_RackShelf_01` 4000 × 1077 × 370 | | too small / a beam section |
+| Arm | `Robots/Ufactory/xarm6/xarm6.usd` | 337 × 205 × 645 | Ships with the UFACTORY parallel gripper fixed to `link6` (`/UF_ROBOT/gripper`), which must be **deactivated**, not hidden. Joint limits match the Viam file. USD joint axes are all local Z; the Viam file uses ±y/±z. |
+| Wrist camera | `Sensors/Intel/RealSense/rsd455.usd` (a real D455 sensor asset) | | Replaces the Kaya visual-only prop. Note the D455's colour FOV (~90° × 65°) is wider than a D435's. |
+| Cartons | `Simple_Warehouse/Props/SM_CardBoxA/B/C_01`, `D_04` | 700×500×500, 500³, 500×500×250, 380×250×149 | Uniform scale only, fixed per pool slot |
+| Table | `Office/Props/SM_StandTableWork` 469 × 401 × 653, or an authored table | | `SM_TableA/B` are 1.75–2.8 m long. Height is a G3 parameter. |
+| [future] mobile base | `Robots/Clearpath/RidgebackUr`, `Robots/NVIDIA/NovaCarter` | | |
+
+Arm kinematics: `~/viam/viam-ufactory-xarm/arm/xarm6_kinematics.json`, the file the real
+`viam:ufactory:xArm6` serves. A program written against the sim then plans the same way
+against the real arm.
 
 ## 2. Repository layout
 
-New repo `~/viam/isaac-package-shelf` (local git now; pushed to GitHub only after you name the
-owner, see Open question 4).
-
 ```
 isaac-package-shelf/
-  PLAN.md  README.md  CLAUDE.md
-  assets/
-    mirror/            # gitignored; pruned local copy of the nucleus assets (scripts/mirror_assets.py)
-    authored/          # USDs built here: envelope, mailer, label decal quad, AS1200 visual
+  PLAN.md  README.md  CLAUDE.md  docs/reviews/
+  assets/mirror/       # gitignored; pruned nucleus copy (scripts/mirror_assets.py)
+  assets/authored/     # envelope, mailer, deck collider plates, parking tray, AS1200 visual
   shelf/
-    shelf_spec.py      # single source of truth: shelf size, level heights, table pose, arm pose
-    gen_obstacles.py   # writes the Viam obstacle frames from the MEASURED USD bounds
+    shelf_spec.py      # single source of truth: shelf, levels, table, arm pose, mount offsets
+    gen_obstacles.py   # Viam obstacle frames + an equivalent WorldState, from MEASURED USD bounds
   packages/
-    roster.json        # fictional recipients: name, desk/mailstop, [future] slack_user_id
-    labels.py          # 4x6 in label PNG: carrier block, sender, recipient, Code128 tracking, DataMatrix id
-    catalog.py         # package kinds: small/medium/large carton, envelope, padded mailer -> dims, mass, base USD
-    stocker.py         # seeded layout: which packages, which level, where, which face out; collision-free
+    roster.json        # fictional recipients/senders/carriers   [done]
+    labels.py          # 4x6 and 4x3 label PNGs                   [done, decode-verified]
+    pool.py            # the fixed-size package pool authored at boot
+    stocker.py         # seeded layout: subset, level, x/y, yaw, label face
   module/              # Python Viam module `shrews-testing:package-shelf` (no Isaac import)
-    models/stocker.py  # generic service: restock{seed,count}, manifest, clear
-  configs/
-    machine.json       # full machine config (generated, see 5)
-  probes/              # one script per gate in section 7
-  tests/               # pure-python: label generation, layout non-overlap, obstacle generation
-  scripts/             # mirror_assets.py, push_config.py, cell_up.sh / cell_down.sh
+    models/stocker.py  # generic service: restock{seed,count}, manifest, clear, obstacles
+  configs/machine.json # generated from shelf_spec.py
+  probes/  tests/  scripts/
 ```
-
-Engine changes that every Isaac cell would want go into `viam-isaac-sim` on a new branch
-(`xarm6-package-shelf`, from `gripper`), not into this repo. The branch lives in its own
-**git worktree** (`~/viam/wt-isaac-sim-xarm6`), never in the shared `~/viam/viam-isaac-sim`
-checkout, because another live Claude session works in that tree on `gripper`:
-
-- a `xarm6` entry in `KNOWN_ASSETS` (USD + kinematics + the base-frame offset, measured),
-- an `as1200` gripper spec beside `EPICK` in `asset_catalog.py`. `surface_gripper.py` derives
-  its default shear limit from EPICK's cups (4 × 153 N × 0.5 = 305.6 N), so a second spec
-  silently makes that default wrong for one of the two. `gripper_limits(attrs)` must take the
-  spec instead of falling back to a module-level constant (from the engine session: a wrong
-  50 N literal held every static test and dropped parts under acceleration),
-- a DoCommand to set a texture file on a prim's material, so a restock can relabel a pooled
-  package (see 4.3). Restock does **not** rescale props at runtime: rescaling a rigid body
-  with cooked convex colliders is where PhysX misbehaves,
-- [stretch] depth and `get_point_cloud` on the camera model (RealSense parity).
-
-The engine-repo session has been told about the worktree. Its notes: add the new DoCommand
-**after `add_usd` at the end** of the `world.py` dispatch chain, and take its version of the
-"supported commands" string, so the two branches don't conflict on every rebase.
 
 ## 3. The cell
 
 Units: Viam frames in mm, Isaac stage in metres. World origin is on the floor under the xArm6
 base; +x points from the arm towards the shelf, +z up.
 
-| Item | Pose / size (initial, confirmed by gate G2) |
+**Approach direction, committed now: horizontal, at the shelf's front faces.** The
+reach band settles it. The shoulder sits about 267 mm above the table top. A 700 mm reach
+sphere with the shelf front at x ≈ 450 spans roughly z = table + 0 … table + 1000 there, and
+collapses to a single height at x ≈ 700. With a ~150 mm tool pointing +x, it is roughly
+table − 180 … table + 700 at the front face. Top-down approach is blocked by the deck above
+anyway. Consequences:
+
+- labels go on the **front (outward) face** of each package. That is also the face the wrist
+  camera looks at, and **[future]** the suction face. No top-face labels this round,
+- anything below the table top is out of reach. The **table height and the shelf's x position
+  are parameters G3 chooses**, aiming for 2 levels in the band,
+- the scanning envelope this round is wrist-camera poses at 250–350 mm standoff facing each
+  level's front, which is easier than reaching the packages.
+
+| Item | Pose / size |
 |---|---|
-| Shelf | 914 W (y) × 610 D (x) × ~1830 H, 4 levels. Front face at x ≈ +450 mm, centred on y = 0. Rendered from the USD scaled to exactly 914 × 610; level heights read from the USD, not assumed. |
-| Table | ~750 mm top, ~600 × 600 mm or larger, between arm and shelf, x from ≈ −300 to +300. Fixed, collider. |
-| xArm6 | on the table top at (0, 0, table_top). Reach 700 mm. |
-| AS1200 gripper | on the xArm6 flange (`link6`), TCP offset from its spec. |
-| RealSense | on the wrist, offset to the side of the gripper so the cups never block the view, looking along the tool axis. Viam frame `wrist-cam` parented to the arm. Isaac's `link6` frame is **not assumed** to match Viam's end-effector frame (on the UR they differ: urdf ee_link +x vs SVA +z). G2 measures the fixed `link6 → Viam EE` transform, and `shelf_spec.py` derives both the gripper offset and the camera `local_position` (Isaac side) from the Viam-side offsets through it. |
-| Overview camera | fixed, behind and above the table, seeing the whole shelf (for you to watch, and for data capture). |
-| [future] Base camera | on the mobile base in a later round. This round puts a stand-in fixed camera at base-camera height (~400 mm) so the label-reading work can start before the base exists. |
+| Shelf | 914 W (y) × 610 D (x) × 1829 H. Front face at x = `shelf_x` (G3, initial 450), centred on y = 0. Level heights read from the USD. Each deck gets an authored **flat collider plate** (P1 deliverable): the wire/steel decks are meshes, and thin packages fall through lattices. |
+| Table | top at `table_h` (G3, initial 750), footprint ≥ 500 × 500, fixed, collider |
+| xArm6 | on the table top. `joint_limits_deg` set (the SVA allows ±359° on three joints; the engine's clamp exists for the wind-up the UR cell hit). |
+| AS1200 | on `link6`. `shelf_spec.py` stores **flange → cup face** (tool standoff) as its own number, in the Viam `gripper_mount` frame. |
+| RealSense D455 | on the wrist, beside the gripper so the cups never block the view, looking along the tool axis. **Flange → lens** is stored separately from the tool standoff; the engine session once put a camera 320 mm down the tool axis by conflating them. Its body has no collision geometry of its own, so it is **folded into the gripper's capsule**, or the planner will clip decks with it. |
+| Overview camera | fixed, behind and above the table, sees the whole shelf |
+| Base-height camera | fixed stand-in at ~400 mm, so label-reading work can start before the base exists |
 
-**Reach is the binding constraint.** An xArm6 reaches 700 mm. The shelf's back edge is
-~1 m from the base, so a fixed arm reaches only the front part of the lower and middle levels.
-That is the real geometry: on the mobile robot, the base moves along the shelf. For this
-round:
+**Frame conventions are measured, not assumed.** Mount offsets live in the Viam EE frame
+(`gripper_mount`). Isaac-side offsets (the gripper `offset` and camera `local_position`,
+expressed in `link6`'s prim frame) are derived through the `link6 → gripper_mount` transform
+G2 measures. The camera direction is settled by a photograph: four trial cameras on `link6` at
+different orientations, rendered together. The engine's `target` and
+`local_orientation_rpy_deg` use different axis conventions.
 
-- this round and the next are about **scanning labels**, not picking off the shelf. The
-  envelope that matters is wrist-camera poses at 300–400 mm standoff looking at each level's
-  front face, plus top-face labels in the front 250 mm. That is a much easier envelope than
-  reaching the packages themselves,
-- packages are staged within ~250 mm of the shelf front edge, labels mostly facing out,
-- shelf picking (under a deck, front-face vs top-down suction, deck clearance) is a separate
-  design problem and is out of scope this round. The gripper is proven on the table,
-- gate G3 measures which scan poses the planner actually reaches, **with the shelf obstacles
-  already in the frame system**. The numbers come from
-  a sweep, not from the datasheet: the isaac-arcade cell lost a day to "datasheet reach" ≠
-  "planner reach",
-- table height and arm x-offset are tuned from that sweep, and the result is written into
-  `shelf_spec.py`.
-
-**[future]** The arm's Viam frame parent is `table` now. On the mobile robot it becomes
-`base`, and nothing downstream changes.
+**[future]** The arm's frame parent is `table`; on the mobile robot it becomes `base`. The
+shelf frames are fixed in `world` this round. Once the arm rides a base, the base's pose in
+`world` needs a source (odometry or a localisation frame), and the `shelf` anchor stays the
+thing that source localises against.
 
 ## 4. Packages and labels
 
-### 4.1 Kinds
+### 4.1 A fixed-size pool
 
-| Kind | Size range (mm) | Base asset | Mass |
-|---|---|---|---|
-| small carton | 150–250 × 100–200 × 80–150 | `SM_CardBoxA/B` scaled | 0.3–1.5 kg |
-| medium carton | 250–350 × 200–300 × 150–250 | `SM_CardBoxC/D` scaled | 1–4 kg |
-| large carton | 350–450 × 250–350 × 200–300 | `SM_CardBoxD` scaled | 2–4.5 kg |
-| envelope | 240 × 320 × 5 (A4/letter flat), 115 × 230 × 3 | authored, paper PBR | 0.05–0.2 kg |
-| padded mailer | 250–350 × 180–250 × 20–40 | authored, kraft / white poly PBR with soft normal map | 0.1–0.5 kg |
+`place_props` takes only position and yaw, and PhysX does not reliably re-cook colliders or
+recompute mass after a mid-run rescale. So **every package's size, mass and collider is
+authored at boot**, and a restock only relabels and repositions.
 
-All masses stay under the xArm6's 5 kg payload minus the gripper. Anisotropic scaling of a
-carton stretches its tape and print texture. Each base asset gets a scale cap; anything over
-the cap uses a different base asset.
+| Kind | Pool | Sizes (mm, fixed per slot) | Base asset | Mass |
+|---|---|---|---|---|
+| small carton | 6 | 6 dims across 150–250 × 100–200 × 80–150 | `SM_CardBoxD_04`, `C_01` scaled uniformly | 0.3–1.5 kg |
+| medium carton | 6 | 250–350 × 200–300 × 150–250 | `C_01`, `B_01` | 1–3 kg |
+| large carton | 4 | 350–450 × 250–350 × 200–300 | `A_01`, `B_01` | 2–4 kg |
+| envelope | 6 | 240 × 320 × 5 visual / **15 mm collision proxy**, CCD on | authored, paper PBR | 0.05–0.2 kg |
+| padded mailer | 4 | 250–350 × 180–250 × 25 visual / 25 mm proxy, CCD on | authored, kraft or white poly with normal map | 0.1–0.5 kg |
 
-### 4.2 Labels
+All masses stay inside the xArm6's 5 kg payload minus the gripper. Envelopes lie flat; the
+engine places by yaw only, so no leaning. No stacking this round.
 
-- Generated PNGs (Pillow + `python-barcode` + `segno`/zxing-cpp writer), 4 × 6 in at 300 dpi for
-  cartons, 4 × 3 in for envelopes.
-- Content: a **fictional** carrier mark (no real carrier logos or names), sender block,
-  recipient name, mailstop/desk, street address, a Code128 tracking number, and a DataMatrix
-  encoding the package id. The recipient name in plain text is the thing the robot must
-  eventually read. The DataMatrix lets a later round compare "read by barcode" against
-  "read by OCR".
-- Recipients come from `packages/roster.json`: about 30 made-up names, with first-name and
-  surname collisions on purpose (two "Alex"es, a "J. Smith" and a "Jo Smith"), so recipient
-  matching has a real failure mode. **[future]** Each entry gains a `slack_user_id`.
-- Applied as a decal: a thin textured quad 0.3 mm proud of the chosen face, with a matte paper
-  material and slight roughness. Sometimes rotated a few degrees, sometimes on the top face,
-  and on 10% of packages on a face pointing away from the shelf front, so the robot has to
-  look.
+### 4.2 Labels (done: `packages/labels.py`)
 
-### 4.3 Random staging ("restock")
+- 4 × 6 in for cartons, 4 × 3 in for envelopes, at 300 dpi. Fictional carriers ("SWIFTLANE",
+  "PARCELWAY", "NORTHBOUND POST"), sender, **recipient name** (the thing to read), mailstop,
+  site address, Code128 tracking number, DataMatrix package id. Both codes decode from the PNG.
+- Recipients come from `packages/roster.json`: 30 made-up people with deliberate collisions
+  (Alex Moreno and Alex Okafor, Jordan Smith and Jo Smith, Wei Zhang and Wei Zheng, Ben and
+  Benjamin Carter). **[future]** `slack_user_id`.
+- **Resolution, measured.** The D455 colour stream at 1280 px and ~90° HFOV gives about
+  1.8 px/mm at 350 mm; a 69° lens would give 2.7. The label's DataMatrix module is 1.02 mm,
+  its Code128 module 0.61 mm, and the recipient-name cap height about 5.6 mm (4 × 6). Decoders
+  need ≥ 2 px per module, so at 350 mm the Code128 is below the line. The gate is set from
+  these numbers (G6) and the camera's FOV is read from the D455 asset, not assumed.
+- Decals: a thin textured quad 0.3 mm proud of the front face, matte paper, **its own material
+  prim per package** (one shared material would relabel everything in one swap), under a
+  `Decals` scope so `collision_from` skips it. Yaw jitter ± 5°. On 10% of packages the label
+  faces sideways, so the robot has to look.
 
-- `stocker.py` is pure Python and deterministic from a seed. It picks N packages (default
-  8–14), assigns each a level, an x/y position and a yaw (0/90/180/270 ± 5°), and which face
-  carries the label. It rejects overlaps, using footprints plus a 15 mm gap. Envelopes may
-  lie flat or lean against a carton. Cartons may stack two high if both fit under the shelf
-  above.
-- **Runtime mechanism, pooled props:** the world config declares a pool of package props:
-  ~16 cartons, 6 envelopes, 4 mailers, each with its decal prim. Each slot has a **fixed size**
-  authored at boot (the pool spans the size ranges in 4.1). A restock picks which slots to
-  use; it never rescales them. A restock:
-  1. writes fresh label PNGs under a new per-restock filename,
-  2. points each decal's texture at its new PNG (the new engine DoCommand; a new filename
-     avoids the RTX texture cache),
-  3. `place_props` puts each chosen prop on the shelf. Unused props are parked out of view
-     under the floor, kinematic,
-  4. steps physics until every package is at rest (or reports which one is not).
-  This keeps every collider and mass authored at boot. Spawning USDs mid-run is where earlier
-  cells broke.
-- `manifest` returns the ground truth for each placed package: id, kind, dims, recipient,
-  tracking, level, pose (from `prop_poses` after settling, not from the layout plan), and
-  label face. It is the scoring oracle for the later label-reading rounds. It is never shown
-  to a learner or robot program as an input.
-- The restock seed and the manifest are logged together, so any scene can be rebuilt.
+### 4.3 Restock
+
+- `stocker.py` is pure Python and deterministic from a seed. It picks N slots (default 8–14),
+  assigns each a level within the reach band, an x/y and a yaw, and rejects overlaps using
+  footprints plus a 15 mm gap.
+- A restock:
+  1. writes fresh label PNGs under a new per-restock filename (in `VIAM_MODULE_DATA` or the
+     repo `.scratch`, never `/tmp`),
+  2. points each used decal's material at its new PNG (new filename, so RTX's texture cache
+     can't serve the old one),
+  3. `place_props` puts the chosen slots on the shelf,
+  4. steps until everything is at rest, or reports which package is not.
+
+  Unused slots go to a **hidden fixed parking tray** below the stage, not "under the floor":
+  a dynamic body below a PhysX ground plane is a penetration, not a resting place. Parked
+  slots are excluded from `obstacles`.
+- **Prove the swap first.** One relabel, captured in a frame, before building restock on it.
+- `manifest` gives the ground truth for each placed package: id, kind, dims, recipient,
+  tracking, level, settled pose, label face. It is the scoring oracle for later rounds and is
+  never an input to a robot program. `obstacles` returns the placed packages as WorldState
+  boxes for motion requests.
 
 ## 5. The Viam machine
 
-Org `build-on-viam-remote`, new machine `package-shelf` (location to confirm), its own local
-viam-server under the resource guard on a free port (the QC cell's server is already on :8096
-and the system server on :8080). Created with `/local-viam-server`, config pushed with
-`/viam-machine-config`. `configs/machine.json` is generated from `shelf_spec.py`, so poses
-live in one place.
+Org `build-on-viam-remote`, new machine `package-shelf`, with its own viam-server under the
+guard on a free port (the QC cell uses :8096, the system server :8080). Created with
+`/local-viam-server`, config pushed with `/viam-machine-config`. After a push: wait ~25 s,
+then **verify the change is live** before measuring anything.
 
 | Resource | Model | Notes |
 |---|---|---|
-| `isaac-sim` module | local, `~/viam/wt-isaac-sim-xarm6/run.sh` (worktree, branch `xarm6-package-shelf`) | `ISAAC_PYTHON` → the 6.1 venv |
-| `package-shelf` module | local, this repo `module/run.sh` | stocker service only |
-| `sim-world` | `erh:isaac-sim:world` | stage, lighting, the package pool and the static props (shelf, table, room) |
-| `table` | `rdk:builtin:fake` generic | frame only: parent world, box geometry = the table's measured bounds |
-| `shelf` | `rdk:builtin:fake` generic | frame anchor at the shelf's front-left-floor corner |
-| `shelf-post-{fl,fr,bl,br}`, `shelf-level-{1..4}` | `rdk:builtin:fake` generic | frame parent `shelf`, one box geometry each. Viam allows one geometry per frame, so the shelf is several frames under one anchor and moving the shelf means editing one translation. |
-| `floor`, `wall` | `rdk:builtin:fake` generic | thin boxes |
-| `arm` | `erh:isaac-sim:arm` | `usd_path` xarm6, `kinematics_url` file:// xarm6_kinematics.json, frame parent `table` |
-| `gripper` | `erh:isaac-sim:gripper` | AS1200, `parent_prim` = xarm6 `link6`, frame parent `arm`, capsule or box geometry |
-| `wrist-cam` | `erh:isaac-sim:camera` | `parent_prim` link6, RealSense visual alongside, 1280 × 720 **RGB only this round** (`get_point_cloud` raises; depth is a stretch item), frame parent `arm` |
+| `isaac-sim` module | local, `~/viam/wt-isaac-sim-xarm6/run.sh` | `ISAAC_PYTHON` → the 6.1 venv |
+| `package-shelf` module | local, this repo `module/run.sh` | stocker service |
+| `sim-world` | `erh:isaac-sim:world` | stage, lights, shelf, table, room, package pool, parking tray |
+| `table`, `floor`, `wall` | `rdk:builtin:fake` generic | frame + one box geometry each |
+| `shelf` + `shelf-post-{fl,fr,bl,br}`, `shelf-deck-{1..4}` | `rdk:builtin:fake` generic | anchor + children, one box each (one geometry per frame); moving the shelf = one translation |
+| `arm` | `erh:isaac-sim:arm` | xarm6 USD, `kinematics_url` file://, `end_effector_prim` = `link6` path **read from the 6.1 stage's robot-schema layers**, `joint_limits_deg`, frame parent `table` |
+| `gripper` | `erh:isaac-sim:gripper` | AS1200 spec, `parent_prim` link6, capsule geometry covering cups + D455 body, frame parent `arm` |
+| `wrist-cam` | `erh:isaac-sim:camera` | `parent_prim` link6, 1280 × 720, **RGB only this round**, frame parent `arm` |
 | `overview-cam`, `base-height-cam` | `erh:isaac-sim:camera` | fixed |
-| `stocker` | `shrews-testing:package-shelf:stocker` (generic service) | depends on `sim-world`; `restock`, `manifest`, `clear` |
-| `motion` | builtin | plans for `arm` + `gripper` against the frame system above |
+| `stocker` | `shrews-testing:package-shelf:stocker` (generic service) | `restock`, `manifest`, `clear`, `obstacles` |
+| `motion` | builtin | |
 
-**Collision objects come from the USD, not from my numbers.** `gen_obstacles.py` reads the
-shelf's per-part world bounds from the running sim (`prim_bounds` on posts and shelf decks),
-writes the frames, and the generated config is what gets pushed. Gate G4 checks the result
-both ways.
-
-Packages are dynamic, so they are not in the frame system. A motion call passes them as
-`WorldState` obstacles (from the `manifest` for now, from perception later), the same way the
-QC cell passes props through the world `obstacles` DoCommand.
+**Collision objects come from the USD.** `gen_obstacles.py` reads per-part world bounds from
+the running sim (`prim_bounds` on the posts and deck plates) and writes **both** the
+fake-component frames **and** the same boxes as a WorldState that the stocker serves. The
+frame-system route is a documented Viam pattern, but nothing in our cells has exercised it
+yet; the WorldState route is proven in the QC cell. G4 decides which one the machine relies on.
 
 ## 6. Photorealism
 
-- RTX real-time path tracing for captures, RTX real-time for the live loop. Measure the frame
-  cost of each at 1280 × 720 before choosing the default.
-- Lighting: a dome light with an interior HDRI plus one or two rect lights as ceiling panels.
-  This follows the isaac-arcade lighting lessons (emissive tone-mapping, specular on black).
-- Materials: the chrome wire shelving keeps its authored MDL, the cartons keep their scanned
-  textures, the labels are matte paper, and the envelopes get a soft normal map.
-- Camera: near clip set to 0.01 m. USD's default 1.0 m renders everything in reach black (a
-  known trap). A realistic FOV per RealSense colour (69° × 42°). Slight noise and exposure
-  later if a model needs it.
-- Visual gate (G5): a still from `overview-cam` and from `wrist-cam` at 350 mm from a label,
-  reviewed by you.
+- RTX real-time. Path tracing is cut from this round, because the engine doesn't expose the
+  renderer switch.
+- A dome light with an interior HDRI plus rect-light ceiling panels. Isaac-arcade lessons
+  apply: emissives above ~0.45 tone-map to cream, and specular must be off on black.
+- Materials: steel shelving keeps its authored MDL, cartons keep their scanned textures,
+  labels are matte paper, envelopes get a soft normal map.
+- Every camera's near clip is 0.01 m (USD's default 1.0 m renders everything within reach
+  black).
+- G5b/G1 stills are for your review.
 
 ## 7. Phases and gates
 
-Each phase ends on a measured gate. A phase is not done because the code runs.
+Each phase ends on a measured gate. Running code is not a gate.
 
 | # | Phase | Gate (measured) |
 |---|---|---|
-| P0 | Bootstrap: repo, engine worktree, asset mirror (pruned per the nucleus-mirror recipe, `%20` symlinks), Isaac boots the empty stage under the guard. Machine creation once `viam login` is done. | **G0** Isaac boots under the guard; viam-server for `package-shelf` online in the app |
-| P1 | Static scene: shelf (the candidate whose **native** size is closest to 914 × 610; near-uniform scale only, since non-uniform scaling visibly distorts wire gauge), table, room, lights, overview cam | **G1** measured shelf bounds 914 ± 2 × 610 ± 2 mm, scale factors reported; level heights recorded; overview still |
-| P4 | Collision objects, from P1's measured bounds | **G4** (a) raycasts against each obstacle box face hit the USD within 3 mm; (b) a motion request whose straight line goes through a shelf deck plans around it; (c) a goal inside a post is rejected |
-| P2 | xArm6 in Viam: USD + kinematics; base-frame offset measured | **G2** FK agreement: `GetEndPosition` (`end_effector_prim` = link6) vs Viam FK of the same joints ≤ 1 mm / 0.5° over 25 random configurations; joint order and signs checked one joint at a time. **Outputs the fixed `link6 → Viam EE` transform**, which `shelf_spec.py` uses for the gripper and camera mounts. Camera direction is settled by **photograph, not docstring**: four trial cameras on `link6` at different orientations, rendered together. The engine's `target` and `local_orientation_rpy_deg` go through different axis conventions, and the engine session had wrist cameras looking backwards down their own arm. |
-| P3 | Scan-reach sweep and layout tuning, obstacles live | **G3** wrist-cam scan poses (300–400 mm standoff) for each level's front face, plus top-face poses over the front 250 mm: planner success map saved as a PNG. Table height and arm x are chosen so ≥ 2 levels are fully scannable. |
-| P5 | AS1200 + RealSense mounted | **G5a** the gripper closes on a 1 kg carton **on the table**, lifts it 200 mm, holds it 5 s and releases it, 5/5. **G5b** wrist-cam still at 350 mm from a label. |
-| P6 | Packages, labels, restock (fixed-size pool) | **G6** 20 seeds × 12 packages: 0 overlaps, 0 packages fallen or tipped after settling, manifest pose vs final pose ≤ 5 mm; labels decode (Code128 + DataMatrix via `zxing-cpp`) on ≥ 95% of outward labels from a wrist-cam pose 350 mm in front of each package. That decode rate shows the labels render readably, not that later perception will work. |
-| P7 | Docs + handoff | README (run, restock, scene facts, traps), CLAUDE.md, memory note; module and config committed |
+| P0 | Bootstrap: repo ✔, engine worktree ✔, asset mirror ✔ (109 MB), labels ✔, `viam login`, machine created, Isaac boots the empty stage under the guard | **G0** viam-server for `package-shelf` online in the app; empty stage boots |
+| P0.5 | **Offline reach band** (no Isaac): `rdk:builtin:fake` arm with the xArm6 kinematics + planned obstacle boxes, a sweep of front-face scan poses vs `table_h` and `shelf_x` | **G0.5** a heat map of planner success vs (table_h, shelf_x); initial values chosen |
+| P1 | Static scene: shelf at 914 × 610 (back posts moved, decks stretched), deck collider plates, table, room, lights, overview cam | **G1** measured bounds 914 ± 2 × 610 ± 2 mm with post cross-section unchanged; level heights recorded; overview still |
+| P1.5 | **Frame-system obstacle smoke test** right after P1: one fake box between two reachable points | **G4-smoke** `Move` routes around it. If it doesn't, the machine uses the WorldState route. |
+| P2 | xArm6 in Viam, on the empty stage, bundled gripper deactivated | **G2** "Viam FK" means motion `get_pose(arm, world)`. Measure the constant `link6 → gripper_mount` rotation, record it in `KNOWN_ASSETS`, then require a residual ≤ 1 mm / 0.5° over 25 random configurations. One joint at a time for signs. |
+| P5 | AS1200 + D455 mounted (offsets via G2's transform) | **G5-frames** Isaac cup-prim world pose vs motion `get_pose(gripper, world)` ≤ 2 mm / 1°; the 4-camera orientation photo; `prim_poses` of the lens vs the Viam `wrist-cam` frame |
+| P4 | Full collision set from measured bounds | **G4** (a) raycasts at each obstacle face hit the USD within 3 mm; (b) a straight-line move through a deck plans around it; (c) a goal inside a post is rejected; all with the gripper + camera capsule on the EE |
+| P3 | Scan-reach sweep in the sim, obstacles and tool live | **G3** success map PNG for front-face scan poses at 250–350 mm standoff; final `table_h`, `shelf_x`; ≥ 2 levels fully scannable |
+| — | Gripper sanity | **G5a** raycast from the cup first; then close on a 1 kg carton **on the table**, lift 200 mm, hold 5 s, release: 5/5 Closed. Negative test: cup 30 mm off reports Open, which shows it is the surface gripper and not a reparent. |
+| P6 | Pool, decals, texture swap, restock | **G6** 20 seeds × 12 packages: 0 overlaps; 0 fallen or tipped; **layout-plan vs settled pose** ≤ 10 mm / 5°; relabel proven in a captured frame; from a wrist-cam pose 300 mm in front of each outward label (PNG via `get_image`), DataMatrix decodes on ≥ 95%. The Code128 decode rate is reported at 250 and 350 mm but not gated. Recipient-name height in px is reported. These numbers show the labels render readably, not that later perception will work. |
+| P7 | Docs + handoff | README (run, restock, scene facts, traps), CLAUDE.md, memory note, configs committed |
 
-Order: P0 → P1 → P4 → P2 → (P3 ∥ P5) → P6 → P7. The obstacles exist before any reach is
-measured, so the reach map can't be optimistic. P3 must finish before the layout is frozen
-for P6.
-
-### Measured so far (offline, pxr on the mirrored USDs)
-
-| Asset | Native size (mm, x × y × z) | Consequence |
-|---|---|---|
-| `heavydutysteelshelving_a01` | 462 × 920 × 1829 | Width is right (920 ≈ 914). Depth needs ×1.32 to reach 610. Rather than stretching the posts, move the back posts and stretch only the decks; G1 reports which. Height 1829 = 6 ft. **Lead candidate.** |
-| `wireshelving_a01` | 464 × 766 × 870 | Too short and narrow. Rejected. |
-| `SM_RackShelf_01` | 4000 × 1077 × 370 | A warehouse beam section, not a unit. Rejected. |
-| `SM_CardBoxA/B/C_01` | 700×500×500, 500³, 500×500×250 | Uniform downscale ×0.3–0.6 into parcel sizes. Uniform scale keeps the print and tape believable. |
-| `SM_CardBoxD_04` | 380 × 250 × 149 | Parcel-sized as is |
-| `SM_TableB` / `SM_TableA` | 800 × 2800 × 750 / 1750 × 2459 × 750 | Too long for a single arm. `SM_StandTableWork` is 469 × 401 × 653. A simple authored table or a pedestal may fit better. Decided in P1. |
-| `xarm6.usd` | 337 × 205 × 645 | **Ships with the UFACTORY parallel gripper fixed to `link6` (`/UF_ROBOT/gripper`).** Deactivate that subtree before mounting the vacuum gripper. Joint limits match `xarm6_kinematics.json`. USD joint axes are all local Z, while the Viam file uses ±y/±z, so G2 checks signs joint by joint. |
-| Kaya `realsense.usd` | 90 × 43 × 54, **Y-up** | Needs a Y→Z-up rotation on the reference |
+Order: P0 → P0.5 → P1 → P1.5 → P2 → P5 → P4 → P3 → G5a → P6 → P7.
 
 ## 8. Risks
 
 | Risk | Mitigation |
 |---|---|
-| xArm6 USD base frame or joint zero ≠ Viam kinematics (UR needed a measured offset) | G2 measures it before anything depends on it. Fix in `KNOWN_ASSETS` with a comment saying where the number came from. |
-| xArm6 drive gains (the UR5e was ~4 orders underdamped) | Set absolute gains and read effort alongside error, per the measured approach |
-| Wire shelf decks are mesh lattices, so surface-gripper and collision behaviour is odd | Add an invisible flat collider plate per deck in the USD. The Viam obstacle uses the same plate. |
-| Scaled cartons look stretched | Scale caps per base asset; pick the nearest base asset |
-| Disk: 27 GB free (98% full) | Mirror only the used layers (QC cell: 1 GB → 171 MB). Captures go to `.scratch` and get pruned. |
-| RAM 30 GB, ~18 GB available, guard OOM-kills at 14 GB | One Isaac at a time. If the QC cell is up, ask before stopping it. |
-| Surface gripper silently stays Open: PhysX won't joint a cup to a body inside an articulation, and the shipped UFACTORY gripper on `link6` may be what the cup's raycast hits first | **Deactivate** (not just hide) `/UF_ROBOT/gripper`. Packages are plain rigid bodies, never articulations. Before trusting any failed grasp, `raycast` from the cup to see what PhysX sees. G5a starts with that raycast. |
-| Lens offset ≠ tool standoff (the engine session once put a RealSense 320 mm down the tool axis, inside the part) | `shelf_spec.py` keeps flange→cup-face and flange→lens as separate named numbers; G5b checks the camera's world pose with `prim_poses` |
-| AS1200 is unidentified | A parameterised spec; use the UFACTORY xArm vacuum gripper's dimensions until you confirm |
+| xArm6 base frame or joint zeros ≠ the Viam kinematics | G2 measures before anything depends on it; any fix lands in `KNOWN_ASSETS` with its provenance |
+| xArm6 drive gains (the UR5e was ~4 orders underdamped) | absolute gains; read effort alongside error |
+| Surface gripper silently stays Open: PhysX won't joint a cup to a body inside an articulation, and the bundled UFACTORY gripper may be what the raycast hits | deactivate `/UF_ROBOT/gripper`; packages are plain rigid bodies; raycast from the cup before trusting any failed grasp |
+| Thin envelopes tunnel at 1/60 s | collision proxies ≥ 15 mm, CCD, deck plates |
+| Disk 27 GB free (98%) | mirror only used layers; captures to `.scratch`, pruned |
+| RAM 30 GB, guard OOM-kills at 14 GB | one Isaac at a time; the engine session is paused |
+| AS1200 unidentified | parameterised spec, UFACTORY xArm vacuum gripper geometry as a placeholder |
 
 ## 9. Open questions for you
 
-1. **AS1200.** I can't find a gripper by that name. What is it (maker, link, or dimensions:
-   body, cup count, cup diameter, layout, TCP length)? Until you answer I'll use the UFACTORY
-   xArm vacuum gripper's geometry as a placeholder spec.
-2. **Shelf.** How tall is it, and how many levels? I'm planning 4 levels at ~1.8 m, wire
-   shelving.
-3. **Machine location** in `build-on-viam-remote`: which existing location should it go in?
-4. **Repo home**: `viam-labs/isaac-package-shelf`, or your personal account? I'll keep it
-   local until you say.
-5. **`viam login`**: the CLI here is logged out. Please run `! viam login`.
-
-Nothing here needs an Isaac skill or the Viam MCP. `/local-viam-server` and
-`/viam-machine-config` cover machine creation and config.
+1. **AS1200**: maker, link, or dimensions (body, cup count, cup size, layout, tool length).
+2. **Shelf**: is 6 ft with 4 levels right?
+3. **Machine location** in `build-on-viam-remote`.
+4. **Repo home**: `viam-labs/isaac-package-shelf` or your personal account (local until you
+   say).
+5. **`! viam login`**: the CLI is logged out.
+6. **OK to launch Isaac**: the other sim is paused, and the guard allows one at a time.
