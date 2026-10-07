@@ -50,7 +50,7 @@ What changed from rev 3 because of that, and because of what was measured:
 | G2 | pass: <= 0.04 mm over 26 configurations; link6 = Viam EE rotated 180 deg about z |
 | G4 | pass: 88/88 rays 0.0 mm; deck-crossing move routes around; post goal refused |
 | G5-frames | pass: camera frame measured from the lens prim; image upright at tool OV(1,0,0,0) |
-| G5a | not yet run (suction pick on the table) |
+| G5a | pass: 5/5 pick-lift-hold 5 s-release of a 0.5 kg carton on the table (raycast sees its collider first); 30 mm hover grabs nothing |
 | G3 | partial: label scans reach levels 3-5 of the faced shelf from the default table; levels 1-2 are below the table top. No full sweep map yet |
 | G6 | placement pass (240/240); labels: DataMatrix 10/10 front, 1/3 top-of-envelope (oblique); Code128 not readable at 300 mm by design of the label |
 | P7 | README, CLAUDE.md done |

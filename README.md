@@ -94,6 +94,7 @@ TMPDIR out of `/tmp`, and refuses a second Isaac.
 | G2 arm FK | Isaac's link6 vs Viam FK: <= 0.04 mm over 26 configurations; link6 = Viam EE turned 180 deg about the tool axis |
 | G4 obstacles | 88 PhysX rays at Viam's boxes hit their own colliders at 0.0 mm; moves plan around decks; goals inside posts are refused |
 | G6 placement | 240/240 packages (20 seeds) upright and in place, worst 0.4 mm |
+| G5a gripper | 5/5 pick, lift 200 mm, hold 5 s, release; a 30 mm hover holds nothing |
 | G6 labels | DataMatrix read on 10/10 front carton labels the arm reached at 300 mm; 1/3 top labels on flat mail (oblique); Code128 0/13 (0.61 mm bars are below 2 px at 300 mm) |
 | Reach | from the default table, levels 3-5 of the faced shelf; levels 1-2 are below the table top |
 

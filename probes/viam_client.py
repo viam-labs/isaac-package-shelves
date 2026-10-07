@@ -11,7 +11,15 @@ import json
 import os
 from pathlib import Path
 
-from viam.robot.client import RobotClient
+# The SDK makes proxy sockets with tempfile; keep them out of /tmp on this machine.
+_TMP = Path(__file__).resolve().parent.parent / ".scratch" / "tmp"
+_TMP.mkdir(parents=True, exist_ok=True)
+os.environ["TMPDIR"] = str(_TMP)
+import tempfile  # noqa: E402
+
+tempfile.tempdir = str(_TMP)
+
+from viam.robot.client import RobotClient  # noqa: E402
 from viam.rpc.dial import DialOptions
 
 LOCAL = "localhost:8097"

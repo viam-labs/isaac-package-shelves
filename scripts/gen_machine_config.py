@@ -97,7 +97,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     mount_mm = cam.get("mount_mm", [61.0, 0.0, 120.0])   # lens plane centre, Viam EE frame
     isaac_mount_m = [-mount_mm[0] / 1000, -mount_mm[1] / 1000, mount_mm[2] / 1000]
     # body box: 29 thick (across the case), 124 long, 26 deep along the tool, behind the lens
-    cam_body = {"label": "wrist-cam-body", "center_mm": [mount_mm[0], mount_mm[1], mount_mm[2] - 13],
+    # in the GRIPPER frame, which (like viam:ufactory:vacuum_gripper's) sits at the cup face
+    cam_body = {"label": "wrist-cam-body",
+                "center_mm": [mount_mm[0], mount_mm[1], mount_mm[2] - 13 - tool_len_mm],
                 "dims_mm": [29.0, 124.0, 26.0]}
 
     components = [
@@ -154,7 +156,8 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "vacuum_length_mm": cup_mm,
                 "extra_geometries": [cam_body],
             },
-            "frame": {"parent": "arm", "translation": vec((0, 0, 0))},
+            # the cup face, as viam:ufactory:vacuum_gripper puts it
+            "frame": {"parent": "arm", "translation": vec((0, 0, tool_len_mm))},
             # hangs off link6, which exists only once the arm has spawned
             "depends_on": ["arm"],
         },
