@@ -1,4 +1,4 @@
-# isaac-package-shelf — plan (rev 3)
+# isaac-package-shelf — plan (rev 4)
 
 Rev 3 folds in the advisor review, the Fable review (`docs/reviews/fable-rev1.md`), and notes
 from the session that maintains `viam-isaac-sim`.
@@ -24,6 +24,36 @@ Slack, and picking packages off the shelf. Decisions that keep those later round
 marked **[future]**.
 
 ---
+
+## Status (2026-10-07)
+
+Answers from Brandon: the AS1200 **is** the UFACTORY xArm vacuum gripper (manual in
+`docs/vendor/`: 610 g, -55 kPa, <= 5 kg, 5 cups); shelf levels and height must be
+adjustable; several shelves may be in the sim and the arm can be moved to each; machine
+in location `build-package-simulations`; repo under viam-labs.
+
+What changed from rev 3 because of that, and because of what was measured:
+
+- Shelves are **parametric**: the steel shelving asset splits cleanly into four posts and a
+  per-level pan (`shelf/extract_parts.py`), and `configs/cell.json` assembles any number of
+  shelves at any width, depth, height and level spacing. Default: shelf-a 6 ft / 5 levels,
+  shelf-b 5 ft / 4 levels. The station (table + arm) faces one shelf by name.
+- The source unit is exactly 36 x 18 in; 24 in deep stretches the pans, not the posts.
+- Package labels go on carton front faces and on the top of flat mail; flat mail lies flat.
+- The wrist camera is Isaac's D455 with its own colour lens (not a guessed FOV).
+
+| Gate | Status |
+|---|---|
+| G0 | done: local and cloud machine boot Isaac under the guard |
+| G0.5 | replaced by measuring in the sim directly (G3 below) |
+| G1 | pass: built shelf = spec to 0.1 mm; stills reviewed |
+| G2 | pass: <= 0.04 mm over 26 configurations; link6 = Viam EE rotated 180 deg about z |
+| G4 | pass: 88/88 rays 0.0 mm; deck-crossing move routes around; post goal refused |
+| G5-frames | pass: camera frame measured from the lens prim; image upright at tool OV(1,0,0,0) |
+| G5a | not yet run (suction pick on the table) |
+| G3 | partial: label scans reach levels 3-5 of the faced shelf from the default table; levels 1-2 are below the table top. No full sweep map yet |
+| G6 | placement pass (240/240); labels: DataMatrix 10/10 front, 1/3 top-of-envelope (oblique); Code128 not readable at 300 mm by design of the label |
+| P7 | README, CLAUDE.md done |
 
 ## 1. What already exists and what this reuses
 
