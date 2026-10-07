@@ -89,14 +89,19 @@ Engine changes that every Isaac cell would want go into `viam-isaac-sim` on a ne
 checkout, because another live Claude session works in that tree on `gripper`:
 
 - a `xarm6` entry in `KNOWN_ASSETS` (USD + kinematics + the base-frame offset, measured),
-- an `as1200` gripper spec beside `EPICK` in `asset_catalog.py`,
+- an `as1200` gripper spec beside `EPICK` in `asset_catalog.py`. `surface_gripper.py` derives
+  its default shear limit from EPICK's cups (4 × 153 N × 0.5 = 305.6 N), so a second spec
+  silently makes that default wrong for one of the two. `gripper_limits(attrs)` must take the
+  spec instead of falling back to a module-level constant (from the engine session: a wrong
+  50 N literal held every static test and dropped parts under acceleration),
 - a DoCommand to set a texture file on a prim's material, so a restock can relabel a pooled
   package (see 4.3). Restock does **not** rescale props at runtime: rescaling a rigid body
   with cooked convex colliders is where PhysX misbehaves,
 - [stretch] depth and `get_point_cloud` on the camera model (RealSense parity).
 
-I will message the "viam 103 isaac" session before touching that repo, since it owns the
-`gripper` branch.
+The engine-repo session has been told about the worktree. Its notes: add the new DoCommand
+**after `add_usd` at the end** of the `world.py` dispatch chain, and take its version of the
+"supported commands" string, so the two branches don't conflict on every rebase.
 
 ## 3. The cell
 
@@ -153,7 +158,7 @@ the cap uses a different base asset.
 
 ### 4.2 Labels
 
-- Generated PNGs (Pillow + `python-barcode` + `pylibdmtx` or `segno`), 4 × 6 in at 300 dpi for
+- Generated PNGs (Pillow + `python-barcode` + `segno`/zxing-cpp writer), 4 × 6 in at 300 dpi for
   cartons, 4 × 3 in for envelopes.
 - Content: a **fictional** carrier mark (no real carrier logos or names), sender block,
   recipient name, mailstop/desk, street address, a Code128 tracking number, and a DataMatrix
@@ -249,15 +254,28 @@ Each phase ends on a measured gate. A phase is not done because the code runs.
 | P0 | Bootstrap: repo, engine worktree, asset mirror (pruned per the nucleus-mirror recipe, `%20` symlinks), Isaac boots the empty stage under the guard. Machine creation once `viam login` is done. | **G0** Isaac boots under the guard; viam-server for `package-shelf` online in the app |
 | P1 | Static scene: shelf (the candidate whose **native** size is closest to 914 × 610; near-uniform scale only, since non-uniform scaling visibly distorts wire gauge), table, room, lights, overview cam | **G1** measured shelf bounds 914 ± 2 × 610 ± 2 mm, scale factors reported; level heights recorded; overview still |
 | P4 | Collision objects, from P1's measured bounds | **G4** (a) raycasts against each obstacle box face hit the USD within 3 mm; (b) a motion request whose straight line goes through a shelf deck plans around it; (c) a goal inside a post is rejected |
-| P2 | xArm6 in Viam: USD + kinematics; base-frame offset measured | **G2** FK agreement: `GetEndPosition` (`end_effector_prim` = link6) vs Viam FK of the same joints ≤ 1 mm / 0.5° over 25 random configurations; joint order and signs checked one joint at a time. **Outputs the fixed `link6 → Viam EE` transform**, which `shelf_spec.py` uses for the gripper and camera mounts. |
+| P2 | xArm6 in Viam: USD + kinematics; base-frame offset measured | **G2** FK agreement: `GetEndPosition` (`end_effector_prim` = link6) vs Viam FK of the same joints ≤ 1 mm / 0.5° over 25 random configurations; joint order and signs checked one joint at a time. **Outputs the fixed `link6 → Viam EE` transform**, which `shelf_spec.py` uses for the gripper and camera mounts. Camera direction is settled by **photograph, not docstring**: four trial cameras on `link6` at different orientations, rendered together. The engine's `target` and `local_orientation_rpy_deg` go through different axis conventions, and the engine session had wrist cameras looking backwards down their own arm. |
 | P3 | Scan-reach sweep and layout tuning, obstacles live | **G3** wrist-cam scan poses (300–400 mm standoff) for each level's front face, plus top-face poses over the front 250 mm: planner success map saved as a PNG. Table height and arm x are chosen so ≥ 2 levels are fully scannable. |
 | P5 | AS1200 + RealSense mounted | **G5a** the gripper closes on a 1 kg carton **on the table**, lifts it 200 mm, holds it 5 s and releases it, 5/5. **G5b** wrist-cam still at 350 mm from a label. |
-| P6 | Packages, labels, restock (fixed-size pool) | **G6** 20 seeds × 12 packages: 0 overlaps, 0 packages fallen or tipped after settling, manifest pose vs final pose ≤ 5 mm; labels decode (Code128 + DataMatrix via `pyzbar`/`pylibdmtx`) on ≥ 95% of outward labels from a wrist-cam pose 350 mm in front of each package. That decode rate shows the labels render readably, not that later perception will work. |
+| P6 | Packages, labels, restock (fixed-size pool) | **G6** 20 seeds × 12 packages: 0 overlaps, 0 packages fallen or tipped after settling, manifest pose vs final pose ≤ 5 mm; labels decode (Code128 + DataMatrix via `zxing-cpp`) on ≥ 95% of outward labels from a wrist-cam pose 350 mm in front of each package. That decode rate shows the labels render readably, not that later perception will work. |
 | P7 | Docs + handoff | README (run, restock, scene facts, traps), CLAUDE.md, memory note; module and config committed |
 
 Order: P0 → P1 → P4 → P2 → (P3 ∥ P5) → P6 → P7. The obstacles exist before any reach is
 measured, so the reach map can't be optimistic. P3 must finish before the layout is frozen
 for P6.
+
+### Measured so far (offline, pxr on the mirrored USDs)
+
+| Asset | Native size (mm, x × y × z) | Consequence |
+|---|---|---|
+| `heavydutysteelshelving_a01` | 462 × 920 × 1829 | Width is right (920 ≈ 914). Depth needs ×1.32 to reach 610. Rather than stretching the posts, move the back posts and stretch only the decks; G1 reports which. Height 1829 = 6 ft. **Lead candidate.** |
+| `wireshelving_a01` | 464 × 766 × 870 | Too short and narrow. Rejected. |
+| `SM_RackShelf_01` | 4000 × 1077 × 370 | A warehouse beam section, not a unit. Rejected. |
+| `SM_CardBoxA/B/C_01` | 700×500×500, 500³, 500×500×250 | Uniform downscale ×0.3–0.6 into parcel sizes. Uniform scale keeps the print and tape believable. |
+| `SM_CardBoxD_04` | 380 × 250 × 149 | Parcel-sized as is |
+| `SM_TableB` / `SM_TableA` | 800 × 2800 × 750 / 1750 × 2459 × 750 | Too long for a single arm. `SM_StandTableWork` is 469 × 401 × 653. A simple authored table or a pedestal may fit better. Decided in P1. |
+| `xarm6.usd` | 337 × 205 × 645 | **Ships with the UFACTORY parallel gripper fixed to `link6` (`/UF_ROBOT/gripper`).** Deactivate that subtree before mounting the vacuum gripper. Joint limits match `xarm6_kinematics.json`. USD joint axes are all local Z, while the Viam file uses ±y/±z, so G2 checks signs joint by joint. |
+| Kaya `realsense.usd` | 90 × 43 × 54, **Y-up** | Needs a Y→Z-up rotation on the reference |
 
 ## 8. Risks
 

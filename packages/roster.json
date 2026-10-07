@@ -1,0 +1,51 @@
+{
+  "_note": "Fictional recipients. Name collisions are deliberate: recipient matching must cope with two Alexes, a J. Smith and a Jo Smith. slack_user_id is filled in a later round.",
+  "site": {"company": "Northgate Robotics", "street": "1450 Harbor Loop", "city": "Brookfield", "state": "NY", "zip": "10571"},
+  "people": [
+    {"id": "p01", "name": "Alex Moreno", "mailstop": "ENG-2 / 214", "slack_user_id": null},
+    {"id": "p02", "name": "Alex Okafor", "mailstop": "OPS-1 / 102", "slack_user_id": null},
+    {"id": "p03", "name": "Jordan Smith", "mailstop": "ENG-3 / 330", "slack_user_id": null},
+    {"id": "p04", "name": "Jo Smith", "mailstop": "FIN-1 / 118", "slack_user_id": null},
+    {"id": "p05", "name": "Priya Raman", "mailstop": "ENG-2 / 207", "slack_user_id": null},
+    {"id": "p06", "name": "Mateo Lindqvist", "mailstop": "LAB-1 / 004", "slack_user_id": null},
+    {"id": "p07", "name": "Hana Takeda", "mailstop": "DES-1 / 140", "slack_user_id": null},
+    {"id": "p08", "name": "Samuel Adeyemi", "mailstop": "OPS-2 / 221", "slack_user_id": null},
+    {"id": "p09", "name": "Grace Whitfield", "mailstop": "EXEC / 401", "slack_user_id": null},
+    {"id": "p10", "name": "Ravi Chandrasekar", "mailstop": "ENG-3 / 312", "slack_user_id": null},
+    {"id": "p11", "name": "Lucia Ferreira", "mailstop": "HR-1 / 120", "slack_user_id": null},
+    {"id": "p12", "name": "Tomasz Nowak", "mailstop": "LAB-2 / 015", "slack_user_id": null},
+    {"id": "p13", "name": "Imani Brooks", "mailstop": "SAL-1 / 150", "slack_user_id": null},
+    {"id": "p14", "name": "Wei Zhang", "mailstop": "ENG-1 / 105", "slack_user_id": null},
+    {"id": "p15", "name": "Wei Zheng", "mailstop": "OPS-1 / 109", "slack_user_id": null},
+    {"id": "p16", "name": "Fatima Al-Sayed", "mailstop": "LEG-1 / 160", "slack_user_id": null},
+    {"id": "p17", "name": "Oliver Grant", "mailstop": "ENG-2 / 233", "slack_user_id": null},
+    {"id": "p18", "name": "Nadia Petrova", "mailstop": "DES-1 / 144", "slack_user_id": null},
+    {"id": "p19", "name": "Kwame Mensah", "mailstop": "LAB-1 / 011", "slack_user_id": null},
+    {"id": "p20", "name": "Elena Ruiz", "mailstop": "FIN-1 / 122", "slack_user_id": null},
+    {"id": "p21", "name": "Ben Carter", "mailstop": "OPS-2 / 205", "slack_user_id": null},
+    {"id": "p22", "name": "Benjamin Carter", "mailstop": "ENG-3 / 341", "slack_user_id": null},
+    {"id": "p23", "name": "Aiko Mori", "mailstop": "SAL-1 / 155", "slack_user_id": null},
+    {"id": "p24", "name": "Diego Santos", "mailstop": "LAB-2 / 020", "slack_user_id": null},
+    {"id": "p25", "name": "Charlotte Dubois", "mailstop": "EXEC / 405", "slack_user_id": null},
+    {"id": "p26", "name": "Yusuf Demir", "mailstop": "ENG-1 / 111", "slack_user_id": null},
+    {"id": "p27", "name": "Maya Kowalski", "mailstop": "HR-1 / 124", "slack_user_id": null},
+    {"id": "p28", "name": "Noah Fitzgerald", "mailstop": "OPS-1 / 115", "slack_user_id": null},
+    {"id": "p29", "name": "Sofia Bianchi", "mailstop": "DES-1 / 148", "slack_user_id": null},
+    {"id": "p30", "name": "Arjun Mehta", "mailstop": "ENG-2 / 219", "slack_user_id": null}
+  ],
+  "senders": [
+    {"name": "Copperline Components", "street": "88 Foundry Rd", "city": "Akron", "state": "OH", "zip": "44308"},
+    {"name": "Bluewater Optics", "street": "2100 Lakeview Dr", "city": "Madison", "state": "WI", "zip": "53703"},
+    {"name": "Granite Fasteners Co.", "street": "17 Quarry St", "city": "Barre", "state": "VT", "zip": "05641"},
+    {"name": "Sunrise Lab Supply", "street": "940 Mesa Blvd", "city": "Tempe", "state": "AZ", "zip": "85281"},
+    {"name": "Kestrel Electronics", "street": "512 Signal Way", "city": "Raleigh", "state": "NC", "zip": "27601"},
+    {"name": "Harbor Print & Paper", "street": "33 Wharf Ave", "city": "Portland", "state": "ME", "zip": "04101"},
+    {"name": "Pinecrest Office Goods", "street": "760 Timber Ln", "city": "Bend", "state": "OR", "zip": "97701"},
+    {"name": "Meridian Robotics Parts", "street": "4 Gearwheel Ct", "city": "Pittsburgh", "state": "PA", "zip": "15222"}
+  ],
+  "carriers": [
+    {"name": "SWIFTLANE", "service": ["GROUND", "2-DAY", "PRIORITY"], "prefix": "SL"},
+    {"name": "PARCELWAY", "service": ["STANDARD", "EXPRESS"], "prefix": "PW"},
+    {"name": "NORTHBOUND POST", "service": ["FIRST-CLASS", "PRIORITY"], "prefix": "NB"}
+  ]
+}
