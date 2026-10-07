@@ -3,21 +3,38 @@
   "shelves": [
     {
       "name": "shelf-a",
-      "front_center_mm": [450.0, 0.0],
+      "front_center_mm": [
+        450.0,
+        0.0
+      ],
       "facing_deg": 180.0,
       "width_mm": 914.4,
       "depth_mm": 609.6,
       "height_mm": 1828.8,
-      "levels_mm": [80.0, 490.0, 900.0, 1310.0, 1720.0]
+      "levels_mm": [
+        80.0,
+        490.0,
+        900.0,
+        1310.0,
+        1720.0
+      ]
     },
     {
       "name": "shelf-b",
-      "front_center_mm": [450.0, 1250.0],
+      "front_center_mm": [
+        450.0,
+        1250.0
+      ],
       "facing_deg": 180.0,
       "width_mm": 914.4,
       "depth_mm": 609.6,
       "height_mm": 1524.0,
-      "levels_mm": [80.0, 560.0, 1040.0, 1500.0]
+      "levels_mm": [
+        80.0,
+        560.0,
+        1040.0,
+        1500.0
+      ]
     }
   ],
   "station": {
@@ -25,7 +42,36 @@
     "standoff_mm": 450.0,
     "lateral_mm": 0.0,
     "table_top_mm": 750.0,
-    "table_size_mm": [500.0, 600.0],
+    "table_size_mm": [
+      500.0,
+      600.0
+    ],
     "table_back_mm": 150.0
+  },
+  "extras": {
+    "wrist_cam": {
+      "mount_mm": [
+        61.0,
+        0.0,
+        120.0
+      ],
+      "viam_frame": {
+        "translation": {
+          "x": 61.0,
+          "y": -11.5,
+          "z": 120.0
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": 0.0,
+            "y": -0.0,
+            "z": 1.0,
+            "th": -90.0
+          }
+        }
+      },
+      "viam_frame_note": "measured by probes/camera_frame.py from the lens prim; regenerate after changing the mount"
+    }
   }
 }
