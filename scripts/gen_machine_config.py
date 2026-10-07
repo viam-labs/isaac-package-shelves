@@ -25,7 +25,17 @@ import spec  # noqa: E402
 
 ENGINE = Path.home() / "viam" / "wt-isaac-sim-xarm6"
 ISAAC_PYTHON = Path.home() / "viam" / "isaac-arcade" / ".venv-isaac" / "bin" / "python"
-XARM6_KINEMATICS = Path.home() / "viam" / "viam-ufactory-xarm" / "arm" / "xarm6_kinematics.json"
+# vendored from viam-modules/viam-ufactory-xarm (Apache-2.0), arm/xarm6_kinematics.json
+XARM6_KINEMATICS = REPO / "assets" / "authored" / "xarm6_kinematics.json"
+
+# Where things live on the machine that RUNS the cell. "local" is this workstation; "vm"
+# is the GCP GPU VM set up by scripts/cloud_vm/ (everything under /opt/pkgshelf).
+TARGETS = {
+    "local": {"repo": REPO, "engine": ENGINE, "isaac_python": ISAAC_PYTHON},
+    "vm": {"repo": Path("/opt/pkgshelf/isaac-package-shelf"),
+           "engine": Path("/opt/pkgshelf/viam-isaac-sim"),
+           "isaac_python": Path("/opt/pkgshelf/isaac-venv/bin/python")},
+}
 ARM_PRIM = "/World/arm"
 D455_USD = REPO / "assets" / "mirror" / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
 
@@ -214,12 +224,30 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     }
 
 
+def retarget(obj, target: str):
+    """Rewrite every local path in the config to where it lives on TARGET."""
+    t = TARGETS[target]
+    swaps = [(str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
+             (str(REPO), str(t["repo"]))]
+    if isinstance(obj, dict):
+        return {k: retarget(v, target) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [retarget(v, target) for v in obj]
+    if isinstance(obj, str):
+        for a, b in swaps:
+            if a in obj:
+                return obj.replace(a, b)
+    return obj
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cell", default=str(spec.CELL_JSON))
     ap.add_argument("--mock", action="store_true")
     ap.add_argument("--out", default=str(REPO / "configs" / "machine.json"))
+    ap.add_argument("--target", choices=sorted(TARGETS), default="local",
+                    help="where the cell runs: paths are rewritten for that host")
     a = ap.parse_args()
-    cfg = build(spec.load(Path(a.cell)), a.mock)
+    cfg = retarget(build(spec.load(Path(a.cell)), a.mock), a.target)
     Path(a.out).write_text(json.dumps(cfg, indent=2) + "\n")
     print(f"wrote {a.out}: {len(cfg['components'])} components")
