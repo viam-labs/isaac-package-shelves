@@ -1,0 +1,6 @@
+.scratch/
+assets/mirror/
+__pycache__/
+*.pyc
+.venv/
+secrets/
