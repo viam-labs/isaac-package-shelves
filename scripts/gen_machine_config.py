@@ -41,7 +41,7 @@ D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
 ENGINE_NS = "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
 # Registry versions the "registry" target pins (unlisted prereleases under build-on-viam-remote)
-REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc0", "package-shelf": "0.1.0-rc0"}
+REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc1", "package-shelf": "0.1.0-rc0"}
 VM_DATA = Path("/opt/pkgshelf/data")
 
 
@@ -216,7 +216,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     return {
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),
-             "env": {"ISAAC_PYTHON": str(ISAAC_PYTHON)}},
+             "env": {"VIAM_ISAAC_PYTHON": str(ISAAC_PYTHON)}},
             {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh")},
         ],
         "components": components,
