@@ -27,11 +27,12 @@ resource guard.
 | `stocker` | `viam-labs:package-shelf:stocker` | restocks the shelves; DoCommand `restock`, `manifest`, `obstacles`, `clear` |
 
 `erh:isaac-sim` runs as a local module from the engine branch `xarm6-package-shelf`
-(worktree `~/viam/wt-isaac-sim-xarm6`, branched from `gripper`). `viam-labs/viam-isaac-sim`
-is archived, so the branch is not pushed yet; its live upstream is `erh/viam-isaac-sim`.
-The branch adds: the xArm6 as a known asset, the AS1200 gripper, drive gains/targets/home
-that survive `world.reset()`, sensor-body cameras (the D455), `set_textures`, and
-`place_props` with `upright`.
+(worktree `~/viam/wt-isaac-sim-xarm6`), whose source is the private fork
+`btshrewsbury-viam/viam-isaac-sim` (erh's main merged in). It adds: the xArm6 as a known
+asset, the AS1200 gripper, drive gains/targets/home that survive `world.reset()`,
+sensor-body cameras (the D455), `set_textures`, `place_props` with `upright`, and a
+selectable Isaac version (`ISAAC_SIM_VERSION`). Registry deployment plan:
+`docs/deploy-registry.md`.
 
 ## Changing the cell
 
