@@ -124,7 +124,17 @@ def add_table(stage, cell: spec.Cell, top_mat, leg_mat):
                  (sx * (along / 2 - inset - leg / 2), sy * (across / 2 - inset - leg / 2),
                   (height - top_th) / 2), (leg, leg, height - top_th), leg_mat)
     box_mesh(stage, f"{root}/Stretcher", (0, 0, 150.0), (along - 2 * inset, across - 2 * inset, 20.0), leg_mat)
-    collider_box(stage, f"{root}/Collider", (0, 0, height / 2), (along, across, height))
+    # Colliders follow what is drawn: top, legs, stretcher. One solid block floor-to-top
+    # hid everything seen under the table from the capture's visibility rays. (The motion
+    # planner keeps its own solid table obstacle from spec.table_box_mm, which is the
+    # conservative choice for an arm.)
+    collider_box(stage, f"{root}/Collider", (0, 0, height - top_th / 2), (along, across, top_th))
+    for i, (sx, sy) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
+        collider_box(stage, f"{root}/LegCollider_{i}",
+                     (sx * (along / 2 - inset - leg / 2), sy * (across / 2 - inset - leg / 2),
+                      (height - top_th) / 2), (leg, leg, height - top_th))
+    collider_box(stage, f"{root}/StretcherCollider", (0, 0, 150.0),
+                 (along - 2 * inset, across - 2 * inset, 20.0))
 
 
 def add_room(stage, floor_mat, wall_mat, cell: spec.Cell):

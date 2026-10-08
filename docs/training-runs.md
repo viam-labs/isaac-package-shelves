@@ -15,8 +15,13 @@ Two Viam object-detection models, trained on simulator ground truth:
 - Views: 5 fixed cameras, wrist close-ups.
 - Known gap: the Isaac carton textures have printed labels/barcodes baked in that are not
   annotated, so the label model sees some unlabelled label-like print.
-- Datasets: `package-shelf-packages-run1` and `package-shelf-labels-run1` (seeds 600+).
-  The earlier `-v1` datasets are superseded: their annotations had the two defects below.
+- Not trained. The recapture (seeds 600-606, 85 images, one sandbox hour) found a third
+  defect: the table's collider was one solid block from floor to top, so anything seen
+  under the table failed its visibility rays (38 images affected; fixed in build_stage.py,
+  the collider is now top + legs + stretcher). The 47 clean images
+  (`.scratch/dataset/run1/eval_ids.txt`) are the held-out evaluation set from the real
+  machine cameras; training data comes from the Replicator generator (Run 2).
+  The earlier `-v1` datasets in Viam are superseded: their annotations had the defects below.
 
 ### Annotation defects found in the first capture (fixed in 1b428d8)
 
@@ -34,7 +39,17 @@ Found by drawing the boxes over data-camera images and replaying each candidate'
 Each image's annotation now records its lens and every candidate's ray results, and each
 restock's manifest is saved, so a suspicious box can be replayed offline.
 
-## Run 2: clutter (next, after run 1's capture)
+## Run 2: Replicator generator on a GCP VM (datagen/)
+
+Replaces Viam-in-the-loop capture for training data (about 4 images/min, 60-min sandboxes,
+two identical shelves, one light rig, ray-test ground truth). `datagen/generate.py` renders
+in Isaac with Replicator: shelf variants (1-3 shelves, 30-48 in wide, 4-7 ft, 3-6 levels,
+sometimes an aisle), lighting moods, room/shelf colours, base- and arm-camera viewpoints,
+tidy and clutter layouts, and pixel ground truth (tight 2D boxes, occlusion ratio). Same
+package pool, labels and wear as the cell. Run with `datagen/vm.sh`. Evaluated on the run 1
+eval set above.
+
+## Clutter (now one axis of the generator)
 
 What run 1 does not cover, and run 2 is for: identifying boxes in a cluttered pile.
 
