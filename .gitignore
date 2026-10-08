@@ -6,3 +6,5 @@ __pycache__/
 secrets/
 assets/generated/
 module.tar.gz
+webapp/node_modules/
+webapp/.env.local

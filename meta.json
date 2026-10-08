@@ -23,5 +23,12 @@
     "arch": [
       "linux/amd64"
     ]
-  }
+  },
+  "applications": [
+    {
+      "name": "mailroom",
+      "type": "single_machine",
+      "entrypoint": "apps/mailroom/index.html"
+    }
+  ]
 }

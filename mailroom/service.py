@@ -55,6 +55,9 @@ class EventLog:
         return rec
 
     def since(self, seq: int, limit: int = POLL_EVENTS) -> List[dict]:
+        """Events with seq >= `seq`; a negative `seq` means the latest `limit`."""
+        if seq < 0:
+            return list(self.ring)[-limit:]
         return [r for r in self.ring if r["seq"] >= seq][:limit]
 
 

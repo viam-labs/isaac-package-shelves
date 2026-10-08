@@ -5,7 +5,7 @@ MODULE_FILES = meta.json pyproject.toml uv.lock module/main.py module/run.sh mod
 	configs/cell.json assets/mirror_list.txt $(wildcard assets/authored/*) \
 	$(wildcard packages/*.py) packages/roster.json $(wildcard packages/fonts/*) \
 	$(wildcard shelf/*.py) scripts/mirror_assets.py \
-	$(wildcard mailroom/*.py) scripts/slack_notify.py
+	$(wildcard mailroom/*.py) scripts/slack_notify.py apps/mailroom/index.html
 
 module.tar.gz: $(MODULE_FILES)
 	tar czf $@ --exclude='__pycache__' $^
@@ -18,5 +18,8 @@ test:
 
 clean:
 	rm -f module.tar.gz
+
+apps/mailroom/index.html: $(wildcard webapp/src/*) webapp/index.html webapp/vite.config.ts
+	cd webapp && npm ci --no-audit --no-fund && npx vite build
 
 .PHONY: test clean
