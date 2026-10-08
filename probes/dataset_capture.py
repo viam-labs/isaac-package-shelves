@@ -106,8 +106,13 @@ class Lens:
         return [float(cx0), float(cy0), float(cx1), float(cy1)]
 
 
+VISUAL_THICKNESS = {s["name"]: s.get("visual_thickness_mm") or 0.0 for s in stocker.load_pool()}
+
+
 def package_corners(m):
+    """Corners of what is drawn: flat mail collides as a 15 mm box over 3-8 mm of paper."""
     dx, dy, dz = m["dims_mm"]
+    dz = VISUAL_THICKNESS.get(m["slot"]) or dz
     p = np.array(m["settled_mm"], dtype=float)
     q = m["settled_wxyz"]
     return [p + qrot(q, (sx * dx / 2, sy * dy / 2, sz * dz))
@@ -115,16 +120,25 @@ def package_corners(m):
 
 
 def package_samples(p, q, dims, eye):
-    """Centre and the centres of the three faces turned towards the eye, nudged outward."""
+    """Points on the faces turned towards the eye: each face's centre and four points
+    toward its corners, 2 mm inside the surface (so a ray to them stops on that face).
+    Not the box's centre: a ray to an interior point always meets the surface first."""
     dx, dy, dz = dims
+    half = np.array([dx / 2, dy / 2, dz / 2])
     centre = p + qrot(q, (0, 0, dz / 2))
-    out = [centre]
-    for axis, half in ((0, dx / 2), (1, dy / 2), (2, dz / 2)):
+    out = []
+    for axis in range(3):
         n = np.zeros(3)
         n[axis] = 1
         nw = qrot(q, n)
         sign = 1 if (eye - centre) @ nw > 0 else -1
-        out.append(centre + sign * nw * (half - 2.0))
+        a1, a2 = [i for i in range(3) if i != axis]
+        for s1, s2 in ((0, 0), (0.6, 0.6), (-0.6, 0.6), (0.6, -0.6), (-0.6, -0.6)):
+            local = np.zeros(3)
+            local[axis] = sign * (half[axis] - 2.0)
+            local[a1] = s1 * half[a1]
+            local[a2] = s2 * half[a2]
+            out.append(centre + qrot(q, local))
     return out
 
 
@@ -190,7 +204,7 @@ async def annotate(world, lens, manifest):
         seen[ci] += bool(ok)
     objs = []
     for (kind, m, d, box), n in zip(cand, seen):
-        need = 2 if kind == "package" else 2
+        need = 2   # of 15 points on a package's facing faces, of 5 on a label
         if n < need:
             continue
         if kind == "package":
