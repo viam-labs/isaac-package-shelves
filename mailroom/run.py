@@ -30,10 +30,7 @@ async def live(a) -> None:
         dks = await io.decks(robot, a.shelf)
         levels = {int(x) for x in a.levels.split(",")} if a.levels else None
         vps = io.viewpoints(dks, levels)
-        mover = io.Mover(robot)
-        ctx = Context(mover=mover, camera=io.Camera(robot, mover),
-                      perception=io.Perception(robot, dks, a.labels_vision, a.packages_vision),
-                      reader=io.Reader(), gripper=io.Gripper(robot),
+        ctx = Context(**io.ports_from_robot(robot, dks, a.labels_vision, a.packages_vision),
                       notifier=io.SlackNotifier() if a.slack else io.PrintNotifier(),
                       registry=Registry(Path(a.registry)), people=recipient.load_roster(),
                       viewpoints=vps, config=Config(standoff_mm=a.standoff), log_path=Path(a.log))

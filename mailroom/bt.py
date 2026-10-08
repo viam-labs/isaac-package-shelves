@@ -1,8 +1,11 @@
 """py_trees glue for async leaves (review finding 12).
 
 - An `AsyncAction` starts its coroutine as a task on its first tick and returns RUNNING
-  until the task ends. `terminate` (preempted, or the tree is stopped) cancels the task and
-  stops the arm.
+  until the task ends. `terminate` (preempted, or the tree is stopped) cancels the task; the
+  caller that stops the tree awaits `arm.stop()` (mailroom/service.py), never fire-and-forget.
+- Every action passes `ctx.gate` before it starts (review fable-webapp1 §1): pause closes
+  the gate, so the running action finishes and is reported and the next one waits; step lets
+  exactly one action start. Check and Do are instantaneous and ungated.
 - Composites holding actions use memory=True, so a running action isn't re-initialised by
   a re-tick from the top.
 - `Cursor` is the loop py_trees lacks: it runs its child once per item, taking the next
@@ -21,6 +24,21 @@ from py_trees.common import Status
 from .model import ERROR, Outcome
 
 
+class Gate:
+    """Open: actions start. Closed: they wait. `step()` lets one through."""
+
+    def __init__(self):
+        self.open, self.steps = True, 0
+
+    def allow(self) -> bool:
+        if self.open:
+            return True
+        if self.steps > 0:
+            self.steps -= 1
+            return True
+        return False
+
+
 class AsyncAction(py_trees.behaviour.Behaviour):
     timeout_s = 60.0
 
@@ -34,13 +52,28 @@ class AsyncAction(py_trees.behaviour.Behaviour):
         raise NotImplementedError
 
     def initialise(self) -> None:
+        self.task = None
+        self._start()
+
+    def _start(self) -> None:
+        gate = getattr(self.ctx, "gate", None)
+        if gate is not None and not gate.allow():
+            self.ctx.waiting = self
+            return
+        self.ctx.waiting = None
+        self.ctx.running = self
         self.t0 = time.monotonic()
         self.task = asyncio.get_running_loop().create_task(
             asyncio.wait_for(self.run(), self.timeout_s))
 
     def update(self) -> Status:
+        if self.task is None:
+            self._start()
+            return Status.RUNNING
         if not self.task.done():
             return Status.RUNNING
+        if self.ctx.running is self:
+            self.ctx.running = None
         try:
             out = self.task.result()
         except asyncio.TimeoutError:
@@ -55,7 +88,10 @@ class AsyncAction(py_trees.behaviour.Behaviour):
     def terminate(self, new_status: Status) -> None:
         if self.task and not self.task.done():
             self.task.cancel()
-            asyncio.get_running_loop().create_task(self.ctx.mover.stop())
+        if self.ctx.running is self:
+            self.ctx.running = None
+        if getattr(self.ctx, "waiting", None) is self:
+            self.ctx.waiting = None
         self.task = None
 
 

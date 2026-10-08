@@ -22,9 +22,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-_SCRATCH = Path(__file__).resolve().parent.parent / ".scratch" / "tmp"
+# The SDK's proxy sockets go here, never /tmp: the module's data dir when run as a module
+# (its install dir is replaced on upgrade), else the repo's .scratch.
+_SCRATCH = (Path(os.environ["VIAM_MODULE_DATA"]) / "tmp" if os.environ.get("VIAM_MODULE_DATA")
+            else Path(__file__).resolve().parent.parent / ".scratch" / "tmp")
 _SCRATCH.mkdir(parents=True, exist_ok=True)
-os.environ["TMPDIR"] = str(_SCRATCH)        # the SDK's proxy sockets; never /tmp here
+os.environ["TMPDIR"] = str(_SCRATCH)
 import tempfile  # noqa: E402
 
 tempfile.tempdir = str(_SCRATCH)
@@ -142,9 +145,8 @@ def _unit(v):
 
 
 class Mover:
-    def __init__(self, robot: RobotClient):
-        self.motion = MotionClient.from_robot(robot, "motion")
-        self.arm = Arm.from_robot(robot, "arm")
+    def __init__(self, motion, arm):
+        self.motion, self.arm = motion, arm
         self.pose: Optional[Tuple[tuple, tuple]] = None     # (eye, look) last commanded
 
     async def _look(self, eye, look) -> Outcome:
@@ -171,16 +173,12 @@ class Mover:
         return await self._look(eye, [-x for x in n])
 
     async def stop(self) -> None:
-        try:
-            await self.arm.stop()
-        except Exception:  # noqa: BLE001
-            pass
+        await self.arm.stop()
 
 
 class Camera:
-    def __init__(self, robot: RobotClient, mover: Mover):
-        self.cam = ViamCamera.from_robot(robot, CAM)
-        self.mover = mover
+    def __init__(self, cam, mover: Mover):
+        self.cam, self.mover = cam, mover
         self.fx: Optional[float] = None
 
     async def capture(self, vp: Optional[Viewpoint]) -> Frame:
@@ -205,11 +203,9 @@ class Perception:
     packages without a visible label are not found at all.
     """
 
-    def __init__(self, robot: RobotClient, dks: List[Deck], labels: str = "", packages: str = "",
-                 min_conf: float = 0.4):
+    def __init__(self, dks: List[Deck], labels=None, packages=None, min_conf: float = 0.4):
         self.dks = {(d.shelf, d.level): d for d in dks}
-        self.labels = VisionClient.from_robot(robot, labels) if labels else None
-        self.packages = VisionClient.from_robot(robot, packages) if packages else None
+        self.labels, self.packages = labels, packages     # vision service clients, or None
         self.min_conf = min_conf
 
     def _ray_to_plane(self, frame: Frame, u: float, v: float, plane_x: float):
@@ -286,10 +282,16 @@ class Reader:
     """Carrier barcodes (allowlisted formats only) and OCR of the SHIP TO block."""
 
     def __init__(self):
-        from rapidocr_onnxruntime import RapidOCR
-        self.ocr = RapidOCR()
+        self.ocr = None          # loaded on first use, in a thread: it takes seconds
+
+    def _load(self):
+        if self.ocr is None:
+            from rapidocr_onnxruntime import RapidOCR
+            self.ocr = RapidOCR()
+        return self.ocr
 
     def _read(self, img) -> Reading:
+        self._load()
         r = Reading()
         for im in (img, img.resize((img.width * 2, img.height * 2))):
             for s in zxingcpp.read_barcodes(im):
@@ -322,8 +324,8 @@ def _np(img):
 
 
 class Gripper:
-    def __init__(self, robot: RobotClient):
-        self.g = ViamGripper.from_robot(robot, "gripper")
+    def __init__(self, gripper):
+        self.g = gripper
 
     async def is_holding(self) -> bool:
         try:
@@ -349,3 +351,26 @@ class SlackNotifier:
 class PrintNotifier:
     async def post(self, text: str) -> None:
         print("[slack]", text)
+
+
+class DryRunNotifier:
+    """Slack dry-run: keeps the posts (the service shows them; nothing leaves the machine)."""
+
+    def __init__(self, keep: int = 500):
+        self.posts: List[str] = []
+        self.keep = keep
+
+    async def post(self, text: str) -> None:
+        self.posts = (self.posts + [text])[-self.keep:]
+
+
+def ports_from_robot(robot: RobotClient, dks: List[Deck], labels: str = "", packages: str = "",
+                     arm: str = "arm", gripper: str = "gripper", camera: str = CAM,
+                     motion: str = "motion") -> Dict[str, object]:
+    """The ports from a client connection (mailroom/run.py). The service builds the same
+    ports from its dependency clients instead."""
+    mover = Mover(MotionClient.from_robot(robot, motion), Arm.from_robot(robot, arm))
+    return dict(mover=mover, camera=Camera(ViamCamera.from_robot(robot, camera), mover),
+                perception=Perception(dks, VisionClient.from_robot(robot, labels) if labels else None,
+                                      VisionClient.from_robot(robot, packages) if packages else None),
+                reader=Reader(), gripper=Gripper(ViamGripper.from_robot(robot, gripper)))

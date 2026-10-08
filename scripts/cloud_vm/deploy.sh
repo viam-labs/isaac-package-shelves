@@ -26,6 +26,8 @@ tar -C "$ENGINE/.." -czf - --exclude='.git' --exclude='__pycache__' --exclude='.
 gcloud compute scp "${G[@]}" "$REPO/secrets/viam-server.json" "$VM:/tmp/viam.json"
 ssh_vm "sudo install -m 600 /tmp/viam.json /etc/viam.json && rm /tmp/viam.json"
 ssh_vm "sudo google_metadata_script_runner startup"
+# module/run.sh starts the cell module with uv; viam-agent runs modules as root
+ssh_vm "sudo test -x /root/.local/bin/uv || curl -LsSf https://astral.sh/uv/install.sh | sudo -H sh"
 ssh_vm "cd /opt/pkgshelf/isaac-package-shelf && .venv/bin/python shelf/build_stage.py && .venv/bin/python packages/pool.py >/dev/null && echo built"
 "$REPO/.venv/bin/python" "$REPO/scripts/gen_machine_config.py" --target vm --out "$REPO/configs/machine-vm.json"
 "$REPO/.venv/bin/python" ~/.claude/skills/viam-machine-config/update_config.py \

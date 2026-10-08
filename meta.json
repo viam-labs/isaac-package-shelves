@@ -8,6 +8,11 @@
       "model": "build-on-viam-remote:package-shelf:stocker",
       "api": "rdk:service:generic",
       "short_description": "Restocks the simulated shelves with labelled packages and reports a manifest"
+    },
+    {
+      "model": "build-on-viam-remote:package-shelf:mailroom",
+      "api": "rdk:service:generic",
+      "short_description": "Behavior tree that sweeps shelves, reads labels and notifies recipients"
     }
   ],
   "entrypoint": "module/run.sh",

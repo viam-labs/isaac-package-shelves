@@ -1,4 +1,6 @@
-"""build-on-viam-remote:package-shelf - the stocker service for the Isaac package-shelf cell.
+"""build-on-viam-remote:package-shelf - the stocker service for the Isaac package-shelf cell,
+and the mailroom service (mailroom/service_viam.py), which only registers here: it lives in
+the linted mailroom/ package and never touches the stocker.
 
 Model `build-on-viam-remote:package-shelf:stocker` (generic service). Depends on the erh:isaac-sim
 world component named by its `world` attribute and drives it through DoCommand.
@@ -125,5 +127,19 @@ class Stocker(Generic, EasyResource):
         raise ValueError(f"unknown command {cmd!r}; supported: restock, manifest, obstacles, clear")
 
 
+async def main() -> None:
+    # As Module.run_from_registry, keeping the module so the mailroom service can reach the
+    # frame system through its parent connection.
+    sys.path.insert(0, str(REPO))
+    from mailroom.service_viam import Mailroom   # registers the mailroom model
+    from viam.resource.registry import Registry
+
+    module = Module.from_args()
+    Mailroom.MODULE = module
+    for key in Registry.REGISTERED_RESOURCE_CREATORS().keys():
+        module.add_model_from_registry(*key.split("/"))
+    await module.start()
+
+
 if __name__ == "__main__":
-    asyncio.run(Module.run_from_registry())
+    asyncio.run(main())

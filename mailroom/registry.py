@@ -52,6 +52,7 @@ class Registry:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.entries: Dict[str, Entry] = {}
+        self.version = 0                  # bumped on every write (the app re-fetches on change)
         if self.path.exists():
             self.entries = {k: Entry(**e) for k, e in json.loads(self.path.read_text()).items()}
 
@@ -60,6 +61,7 @@ class Registry:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({k: asdict(e) for k, e in self.entries.items()}, indent=1))
         os.replace(tmp, self.path)
+        self.version += 1
 
     def _put(self, e: Entry) -> Entry:
         e.updated_at = time.time()

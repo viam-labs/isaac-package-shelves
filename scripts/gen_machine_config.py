@@ -225,6 +225,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             {"name": "stocker", "api": "rdk:service:generic", "model": f"{CELL_NS}:stocker",
              "attributes": {"world": "sim-world", "restock_on_start": cell.extras.get("restock_on_start", 1),
                             "count": 12}},
+            # the behavior tree (mailroom/); depends on hardware only, never the stocker
+            {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
+             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5]}},
         ],
     }
 

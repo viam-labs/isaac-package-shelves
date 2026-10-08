@@ -13,7 +13,7 @@ apps/mailroom/index.html  ──WebRTC, TS SDK──▶  mailroom  (generic serv
                                                 stocker (existing)
 ```
 
-- **The tree moves into the module** as `viam-labs:package-shelf:mailroom`, a generic
+- **The tree moves into the module** as `build-on-viam-remote:package-shelf:mailroom`, a generic
   service beside `stocker` (behavior-tree.md decision 2, now due). It owns the tree, the
   registry and the event log, and runs sweeps in a background task. `mailroom/run.py`
   stays for offline runs.

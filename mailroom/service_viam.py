@@ -1,0 +1,116 @@
+"""`build-on-viam-remote:package-shelf:mailroom`, a generic service wrapping MailroomCore.
+
+Attributes (all optional):
+  arm, gripper, motion, camera   dependency names (default arm, gripper, motion, wrist-cam)
+  labels_vision, packages_vision vision services; without `labels` a placeholder localiser runs
+  shelf                          the shelf to sweep (default shelf-a)
+  levels                         default levels (default [3, 4, 5]); `start {levels}` overrides
+  standoff_mm                    close-view distance for reading (default 150)
+
+Its dependencies are only robot hardware and perception, never the sim's ground truth
+(tests/test_service.py). Shelf geometry comes from the frame system through the module's
+parent connection.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from typing_extensions import Self
+from viam.components.arm import Arm
+from viam.components.camera import Camera
+from viam.components.gripper import Gripper
+from viam.proto.app.robot import ServiceConfig
+from viam.proto.common import ResourceName
+from viam.resource.base import ResourceBase
+from viam.resource.easy_resource import EasyResource
+from viam.resource.types import Model, ModelFamily
+from viam.services.generic import Generic
+from viam.services.motion import Motion
+from viam.services.vision import Vision
+from viam.utils import ValueTypes, struct_to_dict
+
+from . import viam_io as io
+from .service import MailroomCore
+from .tree import Config
+
+DEFAULTS = {"arm": "arm", "gripper": "gripper", "motion": "motion", "camera": io.CAM}
+
+
+def required_deps(attrs: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    req = [str(attrs.get(k, v)) for k, v in DEFAULTS.items()]
+    opt = [str(attrs[k]) for k in ("labels_vision", "packages_vision") if attrs.get(k)]
+    return req, opt
+
+
+class Mailroom(Generic, EasyResource):
+    MODEL: ClassVar[Model] = Model(ModelFamily("build-on-viam-remote", "package-shelf"), "mailroom")
+    MODULE: ClassVar[Optional[object]] = None     # set by module/main.py: its `parent` client
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.core: Optional[MailroomCore] = None
+        self.deps: Dict[str, Any] = {}
+        self.attrs: Dict[str, Any] = {}
+        self._decks: Optional[List[io.Deck]] = None
+
+    @classmethod
+    def new(cls, config: ServiceConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
+        instance = super().new(config, dependencies)   # EasyResource.new skips reconfigure for services
+        instance.reconfigure(config, dependencies)
+        return instance
+
+    @classmethod
+    def validate_config(cls, config: ServiceConfig) -> Tuple[Sequence[str], Sequence[str]]:
+        return required_deps(struct_to_dict(config.attributes))
+
+    def reconfigure(self, config: ServiceConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> None:
+        a = self.attrs = struct_to_dict(config.attributes)
+        g = lambda kind, key: dependencies[kind.get_resource_name(str(a.get(key, DEFAULTS[key])))]  # noqa: E731
+        opt = lambda key: dependencies.get(Vision.get_resource_name(str(a[key]))) if a.get(key) else None  # noqa: E731
+        self.deps = {"arm": g(Arm, "arm"), "gripper": g(Gripper, "gripper"),
+                     "motion": g(Motion, "motion"), "camera": g(Camera, "camera"),
+                     "labels": opt("labels_vision"), "packages": opt("packages_vision")}
+        self._decks = None
+        if self.core is None:
+            data = Path(os.environ.get("VIAM_MODULE_DATA", Path.home() / ".pkgshelf")) / "mailroom"
+            self.core = MailroomCore(self._ports, self._viewpoints, data,
+                                     config=Config(standoff_mm=float(a.get("standoff_mm", 150.0))))
+        elif self.core.task is not None and not self.core.task.done():
+            # the running sweep holds the old clients: abort it (awaited off the sync path)
+            asyncio.get_event_loop().create_task(self.core.stop({}, "reconfigured"))
+
+    def _ports(self) -> Dict[str, Any]:
+        d = self.deps
+        mover = io.Mover(d["motion"], d["arm"])
+        return dict(mover=mover, camera=io.Camera(d["camera"], mover),
+                    perception=io.Perception(self._decks or [], d["labels"], d["packages"]),
+                    reader=io.Reader(), gripper=io.Gripper(d["gripper"]))
+
+    async def _viewpoints(self, levels: Optional[List[int]]):
+        if self._decks is None:
+            parent = getattr(self.MODULE, "parent", None)
+            if parent is None:
+                raise RuntimeError("no parent connection: shelf geometry needs the frame system")
+            for attempt in range(10):          # the frame system fills in after the module starts
+                try:
+                    self._decks = await io.decks(parent, str(self.attrs.get("shelf", "shelf-a")))
+                    if self._decks:
+                        break
+                except Exception:  # noqa: BLE001
+                    pass
+                await asyncio.sleep(2.0)
+            if not self._decks:
+                raise RuntimeError("no shelf levels found in the frame system")
+        return io.viewpoints(self._decks, levels or self.attrs.get("levels", [3, 4, 5]))
+
+    async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None,
+                         **kwargs) -> Mapping[str, ValueTypes]:
+        return await self.core.do_command(dict(command))
+
+    async def close(self) -> None:
+        if self.core is not None:
+            await self.core.close("closed")

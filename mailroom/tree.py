@@ -36,7 +36,7 @@ import py_trees
 from py_trees.common import Status
 
 from . import recipient as rcp
-from .bt import AsyncAction, Check, Cursor
+from .bt import AsyncAction, Check, Cursor, Gate
 from .model import (HOLDING, LOW_CONFIDENCE, NOT_VISIBLE, NOTIFY_FAILED, UNREACHABLE,
                     UNREADABLE, Candidate, Outcome, Reading, Viewpoint)
 from .registry import Registry, key_for
@@ -62,6 +62,11 @@ class Context:
     viewpoints: List[Viewpoint]
     config: Config = field(default_factory=Config)
     log_path: Optional[Path] = None
+    on_event: Optional[object] = None            # callable(rec): the service's event log
+    gate: Gate = field(default_factory=Gate)
+    root: Optional[object] = None                # the built tree, while a sweep runs
+    running: Optional[object] = None             # the action whose task is in flight
+    waiting: Optional[object] = None             # the action held at the gate
     # sweep state
     vp_i: int = 0
     vp: Optional[Viewpoint] = None
@@ -86,6 +91,8 @@ class Context:
                "s": round(seconds, 3), "candidate": self.current.id if self.current else None,
                "evidence": out.evidence}
         self.events.append(rec)
+        if self.on_event:
+            self.on_event(rec)
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a") as f:
@@ -256,19 +263,34 @@ class EndSweep(AsyncAction):
 
 # --- tree -----------------------------------------------------------------------------------
 
+def peek_viewpoint(ctx: Context):
+    return ctx.viewpoints[ctx.vp_i] if ctx.vp_i < len(ctx.viewpoints) else None
+
+
+def peek_candidate(ctx: Context):
+    return next((c for c in ctx.candidates if c.id not in ctx.taken and not c.stale), None)
+
+
 def _next_viewpoint(ctx: Context):
-    if ctx.vp_i >= len(ctx.viewpoints):
-        return None
-    ctx.vp_i += 1
-    return ctx.viewpoints[ctx.vp_i - 1]
+    vp = peek_viewpoint(ctx)
+    if vp is not None:
+        ctx.vp_i += 1
+    return vp
 
 
 def _next_candidate(ctx: Context):
-    for c in ctx.candidates:
-        if c.id not in ctx.taken and not c.stale:
-            ctx.taken.add(c.id)
-            return c
-    return None
+    c = peek_candidate(ctx)
+    if c is not None:
+        ctx.taken.add(c.id)
+    return c
+
+
+def describe(item) -> str:
+    if isinstance(item, Viewpoint):
+        return f"view {item.shelf}/L{item.level} y={item.eye_mm[1]:.0f}"
+    if isinstance(item, Candidate):
+        return item.id
+    return str(item)
 
 
 def _bind_candidate(ctx: Context, c) -> None:
@@ -291,18 +313,85 @@ def build(ctx: Context) -> py_trees.behaviour.Behaviour:
     return seq("sweep", Cleanup(ctx), survey, handle, EndSweep(ctx))
 
 
+# --- introspection (the web app) ------------------------------------------------------------
+
+def _first_leaf(b) -> str:
+    """How a not-yet-run subtree is named in a preview."""
+    if isinstance(b, py_trees.composites.Selector):
+        return " ? ".join(_first_leaf(c) for c in b.children)
+    if isinstance(b, py_trees.composites.Sequence) and b.children:
+        return _first_leaf(b.children[0])
+    if isinstance(b, Cursor):
+        return b.name
+    return b.name
+
+
+def _walk(ctx: Context, node, ok: bool, out: list, limit: int) -> list:
+    """What runs after `node` ends with `ok`, up through its ancestors (fable-webapp1 §6):
+    a Sequence continues with its remaining children on success and fails up otherwise; a
+    Selector ends on success and tries its next child on failure; a Cursor goes on to its
+    next item either way."""
+    while node is not None and len(out) < limit:
+        parent = node.parent
+        if parent is None:
+            out.append("sweep ends")
+            break
+        kids = parent.children if not isinstance(parent, Cursor) else []
+        i = kids.index(node) if node in kids else -1
+        if isinstance(parent, Cursor):
+            nxt = (peek_viewpoint(ctx) if parent.name == "Survey" else peek_candidate(ctx))
+            if nxt is not None:
+                out.append(f"then {describe(nxt)}")
+                break
+            ok = True
+        elif isinstance(parent, py_trees.composites.Sequence):
+            if ok:
+                out.extend(_first_leaf(k) for k in kids[i + 1:])
+        elif isinstance(parent, py_trees.composites.Selector):
+            if not ok and i + 1 < len(kids):
+                out.append(_first_leaf(kids[i + 1]))
+                ok = True                     # previewed as if that option succeeds
+        node = parent
+    return out[:limit]
+
+
+def next_actions(ctx: Context, limit: int = 6) -> dict:
+    tip = ctx.running or ctx.waiting
+    if tip is None or ctx.root is None:
+        return {"now": None, "next_ok": [], "next_else": []}
+    return {"now": tip.name, "next_ok": _walk(ctx, tip, True, [], limit),
+            "next_else": _walk(ctx, tip, False, [], limit)}
+
+
+def structure(root) -> dict:
+    """The tree's shape: static for a sweep, sent once (ids are stable per build)."""
+    def node(b):
+        return {"id": str(b.id), "name": b.name, "kind": type(b).__name__,
+                "children": [node(c) for c in b.children]}
+    return node(root)
+
+
+def statuses(root) -> dict:
+    return {str(b.id): b.status.value for b in root.iterate()}
+
+
 async def sweep(ctx: Context, tick_s: float = 0.05, max_s: float = 3600.0) -> Status:
-    """Run one sweep to completion."""
+    """Run one sweep to completion. Cancelling it stops the tree (each running action's task
+    is cancelled); stopping the arm is the canceller's job, awaited (service.stop)."""
     import asyncio
 
     ctx.reset_sweep()
-    root = build(ctx)
+    root = ctx.root = build(ctx)
     t0 = time.monotonic()
-    while True:
-        root.tick_once()
-        if root.status in (Status.SUCCESS, Status.FAILURE):
-            return root.status
-        if time.monotonic() - t0 > max_s:
-            root.stop(Status.INVALID)
-            return Status.FAILURE
-        await asyncio.sleep(tick_s)
+    try:
+        while True:
+            root.tick_once()
+            if root.status in (Status.SUCCESS, Status.FAILURE):
+                return root.status
+            if time.monotonic() - t0 > max_s:
+                root.stop(Status.INVALID)
+                return Status.FAILURE
+            await asyncio.sleep(tick_s)
+    except asyncio.CancelledError:
+        root.stop(Status.INVALID)
+        raise

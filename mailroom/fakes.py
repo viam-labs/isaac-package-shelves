@@ -50,6 +50,8 @@ class FakeWorld:
         self.moves = 0
         self.holding = False
         self.fail_posts = 0              # the next N posts raise
+        self.move_s = 0.0                # how long a move takes (cancellable)
+        self.stops = 0                   # arm.stop() calls
 
     def viewpoints(self, shelf: str, levels, ys, z_of) -> List[Viewpoint]:
         return [Viewpoint(shelf, lv, (self.front_x - 300.0, y, z_of(lv)), (1.0, 0.0, 0.0))
@@ -61,7 +63,7 @@ class FakeMover:
         self.w = w
 
     async def look_from(self, vp: Viewpoint) -> Outcome:
-        await asyncio.sleep(0)
+        await asyncio.sleep(self.w.move_s)
         self.w.moves += 1
         if vp.level not in self.w.reachable_levels:
             return Outcome(False, "unreachable")
@@ -69,7 +71,7 @@ class FakeMover:
         return Outcome(True)
 
     async def look_at_label(self, c: Candidate, standoff_mm: float) -> Outcome:
-        await asyncio.sleep(0)
+        await asyncio.sleep(self.w.move_s)
         self.w.moves += 1
         if c.level not in self.w.reachable_levels:
             return Outcome(False, "unreachable")
@@ -77,7 +79,7 @@ class FakeMover:
         return Outcome(True)
 
     async def stop(self) -> None:
-        pass
+        self.w.stops += 1
 
 
 class FakeCamera:
