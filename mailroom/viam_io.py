@@ -1,0 +1,351 @@
+"""The tree's ports on a real Viam machine (the Isaac cell, or later the robot).
+
+Everything here uses what a real site would have: the arm, gripper, cameras and motion
+service, the shelves' frames and collision boxes in the frame system, vision services, and
+the images. Nothing reads the simulator's records (tests/test_no_oracle.py enforces it).
+
+Assumptions to check on the live cell (first run of probes/mailroom_run.py):
+- the wrist camera is level when commanded with OV theta CAM_THETA, so image right is
+  look x up and image down is look x right;
+- labels sit on package front faces, LABEL_SETBACK_MM behind the shelf front.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+_SCRATCH = Path(__file__).resolve().parent.parent / ".scratch" / "tmp"
+_SCRATCH.mkdir(parents=True, exist_ok=True)
+os.environ["TMPDIR"] = str(_SCRATCH)        # the SDK's proxy sockets; never /tmp here
+import tempfile  # noqa: E402
+
+tempfile.tempdir = str(_SCRATCH)
+
+import viam.services.generic  # noqa: E402,F401  (register before connecting)
+import viam.services.vision  # noqa: E402,F401
+import zxingcpp  # noqa: E402
+from PIL import Image  # noqa: E402
+from viam.components.camera import Camera as ViamCamera  # noqa: E402
+from viam.components.gripper import Gripper as ViamGripper  # noqa: E402
+from viam.components.arm import Arm  # noqa: E402
+from viam.media.utils.pil import viam_to_pil_image  # noqa: E402
+from viam.proto.common import Pose, PoseInFrame  # noqa: E402
+from viam.robot.client import RobotClient  # noqa: E402
+from viam.rpc.dial import DialOptions  # noqa: E402
+from viam.services.motion import MotionClient  # noqa: E402
+from viam.services.vision import VisionClient  # noqa: E402
+
+from .fingerprint import dhash  # noqa: E402
+from .model import UNREACHABLE, Candidate, Frame, Outcome, Reading, Viewpoint  # noqa: E402
+
+CAM = "wrist-cam"
+CAM_THETA = -90.0           # measured (label_read.py): keeps the wrist image upright
+SURVEY_STANDOFF_MM = 300.0  # G3: scan poses at 250-350 mm
+LOOK_ABOVE_DECK_MM = 150.0
+LABEL_SETBACK_MM = 45.0     # labels are 20-70 mm behind the shelf front
+BAY_MM = 300.0
+SETTLE_S = 0.4
+HFOV_DEG = 90.0             # D455 colour lens, used when the camera reports no intrinsics
+SYMBOLS = ("Code128", "PDF417", "MaxiCode")   # carrier barcodes; anything else is ignored
+TRACKING_RE = re.compile(r"^[A-Z]{1,3}\d{10,22}$|^1Z[0-9A-Z]{16}$|^\d{12,22}$")
+
+
+async def connect(address: str = "", secrets: str = "") -> RobotClient:
+    """Cloud machine with an API key file ({"address","api_key_id","api_key"}), else the
+    local insecure viam-server."""
+    secrets = secrets or os.environ.get("PKGSHELF_SECRETS", "")
+    if secrets:
+        s = json.loads(Path(secrets).read_text())
+        opts = RobotClient.Options.with_api_key(api_key=s["api_key"], api_key_id=s["api_key_id"])
+        address = address or s["address"]
+    else:
+        opts = RobotClient.Options(dial_options=DialOptions(insecure=True, disable_webrtc=True))
+        address = address or "localhost:8097"
+    opts.timeout = 60
+    return await RobotClient.at_address(address, opts)
+
+
+# --- shelf geometry from the frame system ------------------------------------------------------
+
+@dataclass
+class Deck:
+    shelf: str
+    level: int
+    top_z: float
+    front_x: float          # world x of the shelf front (shelves facing the arm, -x)
+    y_min: float
+    y_max: float
+
+
+def _yaw(frame) -> float:
+    o = frame.pose_in_observer_frame.pose
+    if abs(o.o_x) > 1e-6 or abs(o.o_y) > 1e-6:
+        raise ValueError("only shelves rotated about z are supported")
+    return math.radians(o.theta) * (1.0 if o.o_z >= 0 else -1.0)
+
+
+async def decks(robot: RobotClient, shelf: str) -> List[Deck]:
+    """The shelf's levels from its `<shelf>-level-N` collision boxes. Supports a shelf frame
+    rotated about z under world, with level frames under it (configs/machine.json)."""
+    parts = {p.frame.reference_frame: p.frame for p in await robot.get_frame_system_config()}
+    sf = parts[shelf]
+    sp, syaw = sf.pose_in_observer_frame.pose, _yaw(sf)
+    out = []
+    for name, fr in parts.items():
+        m = re.fullmatch(re.escape(shelf) + r"-level-(\d+)", name)
+        if not m or fr.pose_in_observer_frame.reference_frame != shelf:
+            continue
+        lp = fr.pose_in_observer_frame.pose
+        box = fr.physical_object.box.dims_mm
+        c, s = math.cos(syaw), math.sin(syaw)
+        cx, cy = sp.x + c * lp.x - s * lp.y, sp.y + s * lp.x + c * lp.y
+        # the box's local y is the shelf depth; local x the width
+        half_w, half_d = box.x / 2, box.y / 2
+        ax = (c * 1.0, s * 1.0)                   # local x in world
+        ay = (-s, c)                              # local y in world
+        xs = [cx + ax[0] * a + ay[0] * b for a in (-half_w, half_w) for b in (-half_d, half_d)]
+        ys = [cy + ax[1] * a + ay[1] * b for a in (-half_w, half_w) for b in (-half_d, half_d)]
+        out.append(Deck(shelf, int(m.group(1)), sp.z + lp.z + box.z / 2, min(xs), min(ys), max(ys)))
+    return sorted(out, key=lambda d: d.level)
+
+
+def viewpoints(dks: List[Deck], levels=None, spacing_mm: float = 450.0) -> List[Viewpoint]:
+    out = []
+    for d in dks:
+        if levels and d.level not in levels:
+            continue
+        n = max(1, math.ceil((d.y_max - d.y_min) / spacing_mm))
+        for i in range(n):
+            y = d.y_min + (i + 0.5) * (d.y_max - d.y_min) / n
+            out.append(Viewpoint(d.shelf, d.level, (d.front_x - SURVEY_STANDOFF_MM, y,
+                                                    d.top_z + LOOK_ABOVE_DECK_MM), (1.0, 0.0, 0.0)))
+    return out
+
+
+# --- ports -----------------------------------------------------------------------------------
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(v):
+    n = math.sqrt(sum(x * x for x in v))
+    return tuple(x / n for x in v)
+
+
+class Mover:
+    def __init__(self, robot: RobotClient):
+        self.motion = MotionClient.from_robot(robot, "motion")
+        self.arm = Arm.from_robot(robot, "arm")
+        self.pose: Optional[Tuple[tuple, tuple]] = None     # (eye, look) last commanded
+
+    async def _look(self, eye, look) -> Outcome:
+        look = _unit(look)
+        pose = Pose(x=eye[0], y=eye[1], z=eye[2], o_x=look[0], o_y=look[1], o_z=look[2],
+                    theta=CAM_THETA)
+        try:
+            # Static obstacles (shelves, table, floor) are in the frame system. Packages are
+            # not passed: the camera stays in front of the shelf front, outside every package.
+            await self.motion.move(component_name=CAM,
+                                   destination=PoseInFrame(reference_frame="world", pose=pose))
+        except Exception as e:  # noqa: BLE001
+            return Outcome(False, UNREACHABLE, {"error": str(e)[:200]})
+        self.pose = (tuple(eye), look)
+        await asyncio.sleep(SETTLE_S)
+        return Outcome(True)
+
+    async def look_from(self, vp: Viewpoint) -> Outcome:
+        return await self._look(vp.eye_mm, vp.look)
+
+    async def look_at_label(self, c: Candidate, standoff_mm: float) -> Outcome:
+        n = _unit(c.label_normal)
+        eye = [c.position_mm[i] + n[i] * standoff_mm for i in range(3)]
+        return await self._look(eye, [-x for x in n])
+
+    async def stop(self) -> None:
+        try:
+            await self.arm.stop()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+class Camera:
+    def __init__(self, robot: RobotClient, mover: Mover):
+        self.cam = ViamCamera.from_robot(robot, CAM)
+        self.mover = mover
+        self.fx: Optional[float] = None
+
+    async def capture(self, vp: Optional[Viewpoint]) -> Frame:
+        imgs, _ = await self.cam.get_images()
+        img = viam_to_pil_image(imgs[0]).convert("RGB")
+        if self.fx is None:
+            try:
+                k = (await self.cam.get_properties()).intrinsic_parameters
+                self.fx = k.focal_x_px or None
+            except Exception:  # noqa: BLE001
+                self.fx = None
+            self.fx = self.fx or (img.width / 2) / math.tan(math.radians(HFOV_DEG / 2))
+        return Frame(image=img, viewpoint=vp, camera_pose=(self.mover.pose, self.fx))
+
+
+class Perception:
+    """Packages and labels in a survey frame, placed on the shelf.
+
+    With vision services (`labels`, and optionally `packages`): label boxes, paired with the
+    package box they sit in. Without them (until the models are trained), a PLACEHOLDER:
+    barcode symbol positions stand in for label boxes, their contents discarded, and
+    packages without a visible label are not found at all.
+    """
+
+    def __init__(self, robot: RobotClient, dks: List[Deck], labels: str = "", packages: str = "",
+                 min_conf: float = 0.4):
+        self.dks = {(d.shelf, d.level): d for d in dks}
+        self.labels = VisionClient.from_robot(robot, labels) if labels else None
+        self.packages = VisionClient.from_robot(robot, packages) if packages else None
+        self.min_conf = min_conf
+
+    def _ray_to_plane(self, frame: Frame, u: float, v: float, plane_x: float):
+        (eye, look), fx = frame.camera_pose
+        right = _unit(_cross(look, (0.0, 0.0, 1.0)))
+        down = _cross(look, right)
+        cx, cy = frame.image.width / 2, frame.image.height / 2
+        d = [look[i] + (u - cx) / fx * right[i] + (v - cy) / fx * down[i] for i in range(3)]
+        if abs(d[0]) < 1e-6:
+            return None
+        t = (plane_x - eye[0]) / d[0]
+        return [eye[i] + t * d[i] for i in range(3)] if t > 0 else None
+
+    def _level_of(self, shelf: str, z: float) -> Optional[int]:
+        tops = sorted((d.top_z, lv) for (s, lv), d in self.dks.items() if s == shelf)
+        below = [lv for top, lv in tops if top <= z + 10.0]
+        return below[-1] if below else None
+
+    async def _label_boxes(self, img) -> List[Tuple[float, float, float, float]]:
+        if self.labels:
+            dets = await self.labels.get_detections(img)
+            return [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets
+                    if d.class_name == "shipping_label" and d.confidence >= self.min_conf]
+        boxes = []           # PLACEHOLDER: symbol positions; text discarded
+        for r in zxingcpp.read_barcodes(img):
+            p = r.position
+            xs = [p.top_left.x, p.top_right.x, p.bottom_left.x, p.bottom_right.x]
+            ys = [p.top_left.y, p.top_right.y, p.bottom_left.y, p.bottom_right.y]
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        return _merge_boxes(boxes, gap=60)
+
+    async def locate(self, frame: Frame) -> List[Candidate]:
+        vp = frame.viewpoint
+        d = self.dks[(vp.shelf, vp.level)]
+        plane_x = d.front_x + LABEL_SETBACK_MM
+        out = []
+        for (x0, y0, x1, y1) in await self._label_boxes(frame.image):
+            mid = self._ray_to_plane(frame, (x0 + x1) / 2, (y0 + y1) / 2, plane_x)
+            tl = self._ray_to_plane(frame, x0, y0, plane_x)
+            br = self._ray_to_plane(frame, x1, y1, plane_x)
+            if not mid or not tl or not br:
+                continue
+            level = self._level_of(vp.shelf, mid[2])
+            if level is None or not (d.y_min - 50 <= mid[1] <= d.y_max + 50):
+                continue
+            crop = frame.image.crop((int(x0), int(y0), int(x1), int(y1)))
+            out.append(Candidate("", vp.shelf, level, int((mid[1] - d.y_min) // BAY_MM),
+                                 [round(v, 1) for v in mid],
+                                 [round(abs(tl[1] - br[1]), 1), round(abs(tl[2] - br[2]), 1)],
+                                 True, fingerprint=dhash(crop)))
+        return out
+
+
+def _merge_boxes(boxes, gap: float):
+    """Union boxes closer than `gap` px (the symbols of one label)."""
+    boxes = [list(b) for b in boxes]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if a[0] - gap <= b[2] and b[0] - gap <= a[2] and a[1] - gap <= b[3] and b[1] - gap <= a[3]:
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return [tuple(b) for b in boxes]
+
+
+class Reader:
+    """Carrier barcodes (allowlisted formats only) and OCR of the SHIP TO block."""
+
+    def __init__(self):
+        from rapidocr_onnxruntime import RapidOCR
+        self.ocr = RapidOCR()
+
+    def _read(self, img) -> Reading:
+        r = Reading()
+        for im in (img, img.resize((img.width * 2, img.height * 2))):
+            for s in zxingcpp.read_barcodes(im):
+                if s.format.name in SYMBOLS:
+                    r.symbols.setdefault(s.format.name, [])
+                    if s.text not in r.symbols[s.format.name]:
+                        r.symbols[s.format.name].append(s.text)
+        r.tracking = next((t for ts in r.symbols.values() for t in ts if TRACKING_RE.match(t)), "")
+        res, _ = self.ocr(_np(img))
+        lines = [t for _, t, _ in sorted(res or [], key=lambda x: (x[0][0][1], x[0][0][0]))]
+        up = [l.upper() for l in lines]
+        i = next((k for k, l in enumerate(up) if "SHIP TO" in l), None)
+        if i is not None:
+            r.ship_to = [l for l in lines[i + 1:i + 4]]
+        else:
+            r.ship_to = [l for l, u in zip(lines, up) if not u.startswith(("FROM", "TRK", "PKG"))]
+        if not r.tracking:
+            trk = next((u for u in up if u.startswith("TRK")), "")
+            cand = re.sub(r"[^A-Z0-9]", "", trk[3:])
+            r.tracking = cand if TRACKING_RE.match(cand) else ""
+        return r
+
+    async def read(self, frame: Frame, c: Candidate) -> Reading:
+        return await asyncio.to_thread(self._read, frame.image)
+
+
+def _np(img):
+    import numpy as np
+    return np.asarray(img)
+
+
+class Gripper:
+    def __init__(self, robot: RobotClient):
+        self.g = ViamGripper.from_robot(robot, "gripper")
+
+    async def is_holding(self) -> bool:
+        try:
+            return bool((await self.g.is_holding_something()).is_holding_something)
+        except Exception:  # noqa: BLE001 - a gripper that can't say is treated as empty
+            return False
+
+
+class SlackNotifier:
+    """Posts through scripts/slack_notify.py (token and channel in secrets/slack.env)."""
+
+    def __init__(self):
+        import importlib.util
+        path = Path(__file__).resolve().parent.parent / "scripts" / "slack_notify.py"
+        spec_ = importlib.util.spec_from_file_location("slack_notify", path)
+        self.mod = importlib.util.module_from_spec(spec_)
+        spec_.loader.exec_module(self.mod)
+
+    async def post(self, text: str) -> None:
+        await asyncio.to_thread(self.mod.post, text)
+
+
+class PrintNotifier:
+    async def post(self, text: str) -> None:
+        print("[slack]", text)

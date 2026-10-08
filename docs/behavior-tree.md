@@ -1,178 +1,164 @@
-# Mailroom behavior tree: plan (draft 1, 2026-10-08)
+# Mailroom behavior tree: plan (draft 2, 2026-10-08)
 
-The next round after PLAN.md rev 4, which left label reading, recipient lookup, Slack and
-picking out of scope. Goal: scan the shelves for packages, find each one's label, skip
+The round after PLAN.md rev 4: scan the shelves for packages, find each one's label, skip
 packages already handled, read the recipient, post to Slack. When the label can't be seen,
 take the package to the work area, turn it until the label shows, read it, put it back.
 
+Draft 2 folds in the Fable review (`docs/reviews/fable-bt1.md`). Code: `mailroom/`.
+Status: **v1 built and tested offline** (no manipulation); live run pending (below).
+
 ## Ground rules
 
-**No oracle in the robot path.** The sim knows the answers; the robot must not.
+**No oracle in the robot path.** `tests/test_no_oracle.py` lints `mailroom/` for it.
 
 | Robot may use | Scoring only (never an input to the tree) |
 |---|---|
-| `wrist-cam` / `overview-cam` images | stocker `manifest` (recipients, poses) |
-| vision services (`packages`, `labels` models) | stocker `obstacles` (built from the manifest) |
-| barcode decode (Code128 tracking, carrier 2D codes) | the label DataMatrix (it holds the sim's package id) |
-| OCR of the label text | world `raycast`, `prop_poses`, `prim_poses` |
-| `arm`, `gripper`, `motion`, static obstacles (shelves, table, floor) | `probes/viam_client.package_world_state()` |
-| the Slack directory / roster names (matching only) | |
+| wrist / overview camera images | stocker `manifest` and `obstacles` (manifest-derived) |
+| vision services (`packages`, `labels` models) | the label DataMatrix and the printed `PKG` id (the sim's package id) |
+| carrier barcodes: Code128, PDF417, MaxiCode (allowlist) | world `raycast`, `prop_poses`, `prim_poses`, `place_props` |
+| OCR of the label text | `probes/viam_client.package_world_state()`, `pool.json`, `.scratch/generated/` |
+| arm, gripper, motion; shelf/table/floor boxes from the **frame system** | |
+| the roster / Slack directory (matching only) | |
 
-The planner's obstacles for packages come from what the tree has perceived, not from
-`obstacles`. Every phase is scored against the manifest after the run.
+The planner gets only frame-system obstacles plus packages the tree perceived. The robot's
+runs are scored afterwards against the manifest (`probes/score_mailroom.py`).
 
-**Known limits, stated up front:**
+**Measured limits:** scan reach is levels 3-5 of the faced shelf (G3; pick reach is lower,
+see Gate H). The wrist camera is RGB only. Code128 was 0/13 at 300 mm (G6); 120-150 mm is
+unmeasured. Suction picks were tested only top-down on the table (G5a), and Isaac's surface
+gripper attaches on any ray hit within 20 mm at any angle (optimistic).
 
-- Reach: from the table the arm reaches levels 3-5 of the faced shelf (G3). Levels 1-2
-  and other shelves are reported as out of reach until the mobile base exists.
-- The wrist camera is RGB only (`get_point_cloud` raises). Reading labels is fine; picking
-  needs a 3D pose of the package's front face (see Gate D).
-- Code128 is not readable at 300 mm (G6). Reading the tracking number needs a close view
-  (~120 mm) or OCR of the printed `TRK#` line.
-- Suction picks have only been tested top-down on the table (G5a). Picking from the shelf
-  front is horizontal and untested (Gate H).
+## The tree (v1, as built)
 
-## The tree
-
-Framework: **py_trees** (BSD, mature, Python; Viam has no BT). Leaves wrap async Viam SDK
-calls: a leaf starts an `asyncio` task on its first tick and returns RUNNING until the task
-finishes, then SUCCESS or FAILURE. Ticks at ~10 Hz. Every leaf has a timeout.
+py_trees, async leaves: a leaf starts a task on its first tick and returns RUNNING until it
+ends; `terminate` cancels it and stops the arm. Action sequences use `memory=True`. `Cursor`
+loops over items fetched one at a time, so the list may change mid-loop.
 
 ```
-Root: Repeat (until stopped)
-└── Sequence "sweep"
-    ├── Survey                                   # build/refresh the package list
-    │   └── ForEach viewpoint in reachable_viewpoints(shelves)
-    │       ├── MoveCamera(viewpoint)
-    │       ├── Capture
-    │       ├── Detect(packages, labels)         # vision services
-    │       └── Associate                        # labels -> packages, image -> shelf position
-    ├── ForEach package in blackboard.packages (nearest first)
-    │   └── Selector "handle one"
-    │       ├── IsKnown                          # tier 1: seen here before, already notified -> skip
-    │       ├── Sequence "read in place"
-    │       │   ├── LabelVisible
-    │       │   ├── MoveCloseToLabel(~120 mm, square to label)
-    │       │   ├── ReadLabel                    # barcode + OCR -> tracking, ship_to text
-    │       │   └── Deliver                      # (below)
-    │       ├── Sequence "take it to the table"
-    │       │   ├── Reachable ∧ Graspable        # exposed front face, nothing on top, size ok
-    │       │   ├── EstimateFacePose             # Gate D
-    │       │   ├── PickFromShelf
-    │       │   ├── PlaceOnWorkArea
-    │       │   ├── Retry(max 4) Sequence
-    │       │   │   ├── Selector [LabelVisibleOnTable, Reorient(next maneuver)]
-    │       │   │   ├── MoveCloseToLabel
-    │       │   │   └── ReadLabel
-    │       │   ├── Deliver
-    │       │   ├── PickFromWorkArea
-    │       │   ├── PlaceBack                    # original spot, label facing out
-    │       │   └── VerifyPlaced
-    │       └── Escalate                         # post "couldn't read: shelf-a L3, bay 2" + image
-    └── SaveRegistry
-
-Deliver = Sequence
-    ├── ResolveRecipient                         # fuzzy match ship_to -> roster / directory
-    ├── Selector [AlreadyNotified(tracking), Notify]   # tier 2 dedup: tracking number
-    └── MarkDone
+sweep (Sequence)
+├── Cleanup                          gripper empty, else post and stop the sweep
+├── Survey: Cursor over viewpoints   (frame-system decks: 300 mm out, 150 mm above deck)
+│   └── Selector [Sequence [LookFrom, CaptureLocate], ViewpointUnreachable]
+├── Handle: Cursor over candidates (next unhandled, not stale)
+│   └── Selector
+│       ├── IsKnown                  tier 1: same level, ±60 mm, size ±30 mm, label dHash ≤ 10 bits
+│       ├── Sequence
+│       │   ├── LabelVisible         else reason not_visible
+│       │   ├── LookAtLabel          150 mm, square to the label; else unreachable
+│       │   ├── ReadLabel            allowlisted barcodes + RapidOCR; else unreadable
+│       │   ├── Resolve              roster match with margin + mailstop; else low_confidence
+│       │   └── Selector [AlreadyNotified, Notify]     tier 2: tracking number key
+│       └── Escalate                 routes on the reason code
+└── EndSweep                         age the registry, post a one-line summary
 ```
 
-A failed manipulation step after the pick (drop, failed place) goes to a recovery
-branch: release over the table, re-detect, then Escalate. The tree never leaves a package
-held by the gripper at the end of a sweep.
+Reason codes route the failures: `unreachable` is recorded, never posted (a known limit until
+the mobile base); `not_visible`, `unreadable`, `low_confidence`, `notify_failed` are posted
+once per package (place + label fingerprint) and kept, never aged out. A Slack failure
+leaves the package un-notified, so the next sweep retries it.
 
-## Leaves
+**Registry** (`.scratch/mailroom/registry.json`): write-through on every change, so a restart
+right after a post can't post again (tested by killing a sweep mid-run). Keyed by tracking
+number; without one, by recipient + place + fingerprint. Notified packages not seen for 2
+sweeps of their level become `picked_up`.
 
-| Leaf | Viam calls | Blackboard |
+## The tree with manipulation (v2, after the gates)
+
+Restructured per the review so a read that fails on confidence never sends a package to
+the table, and nothing is delivered while a package is off the shelf:
+
+```
+sweep
+├── Cleanup                                       start and end: holding, or something at SPOT_MM → place back, else Escalate
+├── Pass A (perception only): Survey, then every in-place read + Deliver
+├── Pass B (manipulation): Cursor over not_visible candidates in reach
+│   └── Selector
+│       ├── Sequence
+│       │   ├── Guard reason == not_visible ∧ Graspable
+│       │   ├── EstimateFacePose (Gate D) → PickFromShelf (Gate H) → PlaceOnWorkArea
+│       │   ├── Retry ≤ 4 [ Selector [LabelVisibleOnTable, OrbitCamera (Gate V), Tip (Gate T)], LookAtLabel, ReadLabel, Resolve ]
+│       │   ├── PickFromWorkArea → PlaceBack (label out) → VerifyPlaced
+│       │   ├── Re-survey that bay; neighbours marked stale
+│       │   └── Deliver (location from VerifyPlaced)
+│       └── Escalate
+└── EndSweep
+```
+
+The target is removed from its own obstacle set; neighbours are inflated; the final approach
+is a short constrained move along the perceived normal; the grab is refused when the cup axis
+is more than ~10° off the face normal (so no policy can exploit the optimistic suction).
+After PlaceBack the registry entry takes the label-out appearance from VerifyPlaced.
+
+Faces after a shelf pick: the cup holds the front face, which is known not to carry the
+label, so the candidates are the four sides and the bottom. An orbiting camera sees the
+sides (Gate V); only the bottom needs a tip (Gate T). Flat mail face-down: oblique look in
+place, else Escalate.
+
+## Learned leaves (VLA / policy), where model-based may fail
+
+Every leaf calls through a port; a learned skill implements
+`Skill.run(obs, goal, deadline) → Outcome{ok, reason, evidence}` (`mailroom/ports.py`):
+
+- `obs`: wrist image, joint positions, end-effector pose, `is_holding`, the perceived target
+  box. Robot sensors only.
+- action: short end-effector deltas through constrained `motion.move` (or joint targets) plus
+  suction on/off.
+- success: judged from robot sensors (holding, the label detected, the box detected where
+  placed). Sim state (`prop_poses`, `place_props`) is reward and reset in the trainer only,
+  never in `obs`; the same lint applies to skill code.
+- demonstrations: run the scripted leaf in the cell and log obs/action through data capture;
+  rollouts reset with `place_props`.
+
+Candidates, in order of how likely model-based is to fall short:
+
+| Leaf | Why learned might win | Notes |
 |---|---|---|
-| `reachable_viewpoints` | motion `get_pose`, planner feasibility check per bay | reads shelf geometry (`configs/cell.json`); writes viewpoints, `unreachable` bays |
-| `MoveCamera` / `MoveCloseToLabel` | `motion.move` (component `wrist-cam`), static obstacles + perceived packages | reads target |
-| `Capture` | `wrist-cam.get_image` (PNG) | writes image, camera pose |
-| `Detect` | `vision.get_detections` on `packages` and `labels` | writes detections |
-| `Associate` | none (geometry) | label box inside package box → pairing; projects onto the known deck plane → shelf, level, bay, approx position |
-| `IsKnown` | none | registry lookup by shelf/level/bay + appearance (colour histogram / embedding) + size |
-| `LabelVisible` | none | a `shipping_label` detection paired with this package, facing within ~60° |
-| `ReadLabel` | `wrist-cam.get_image`, zxing-cpp, OCR | writes tracking, carrier, ship_to text, confidences |
-| `ResolveRecipient` | none | fuzzy match against the roster (sim) or the Slack directory (real); confidence threshold, below it → Escalate |
-| `AlreadyNotified` / `MarkDone` | none | registry keyed by tracking number |
-| `Notify` / `Escalate` | `scripts/slack_notify.py` → private channel | appends to the registry |
-| `EstimateFacePose` | `wrist-cam` (+ depth if Gate D picks it) | writes face centre + normal |
-| `PickFromShelf` / `PickFromWorkArea` | `motion.move` approach → straight-line in → `gripper.grab` → retreat | checks `gripper.is_holding_something` |
-| `PlaceOnWorkArea` / `PlaceBack` | `motion.move`, `gripper.open` | place pose: table spot (`SPOT_MM` in `probes/grip_check.py`) / recorded shelf spot |
-| `Reorient` | regrasp sequence (below) | which faces have been checked |
-| `VerifyPlaced` | `Capture` + `Detect` | package detected at the placed spot |
+| Grasp point in clutter (stacked, tilted) | many contact cases | supervised from sim trials; motion stays planned |
+| Tip a carton to show its bottom (Gate T) | contact-rich | only if the scripted tip fails Gate T |
+| Active viewpoint for a hidden label | search over views | heuristic first |
+| Envelope flip | — | not learnable here: the envelope collides as a 15 mm box. Escalate |
 
-`MoveBase` is a no-op leaf now, the place where the mobile base slots in.
-
-## New or already scanned
-
-Two tiers, because the cheap check has to happen before reading the label:
-
-1. **Spatial re-ID (tier 1, `IsKnown`).** A package at the same shelf/level/bay, of
-   similar size and appearance as a registry entry that was notified, is skipped without
-   moving closer. Tolerant of small shifts; a package that moved counts as new, and is
-   re-read.
-2. **Tracking number (tier 2, `AlreadyNotified`).** After a read, the tracking number is
-   the authoritative key. A known tracking number updates the entry's position and is not
-   notified again.
-
-The registry is a JSON file (later Viam data) that survives restarts: tracking number,
-recipient, notified time, last-seen shelf position, size, appearance. Entries not seen for
-N sweeps are marked "picked up".
-
-## Reading the recipient
-
-1. Barcode first (zxing-cpp, already in both venvs): Code128 tracking number on our labels;
-   UPS MaxiCode / FedEx PDF417 on real ones, which can include the ship-to address.
-2. OCR of the SHIP TO block for the name and mailstop. Model chosen by the OCR benchmark
-   (PaddleOCR as the main reader, a vision-language model for low-confidence crops).
-3. Fuzzy match the name against a closed list (roster in the sim, Slack directory on a
-   real site). The roster has deliberate collisions (two Alexes, J. Smith / Jo Smith); the
-   mailstop breaks ties.
-4. Carrier API (FedEx) is optional enrichment: weight, service, handling flags. Never
-   needed for the recipient.
-
-## Reorienting with a suction cup
-
-What each maneuver exposes, for a carton on the table:
-
-| Maneuver | Exposes | Notes |
-|---|---|---|
-| none (as placed) | top + the face toward the camera | camera can orbit for 3 more sides if reach allows |
-| grasp top, yaw 90° / 180° / 270°, release | the 4 sides | the main loop |
-| grasp a side, lift, rotate 90° about the horizontal, set down (tip) | the bottom | needs a side grasp and clearance; Gate T |
-| flat mail face down | the other face | no clean suction primitive; slide to the table edge? Escalate for now |
-
-The retry loop tries the cheapest maneuver first and records faces checked; after all
-reachable faces, Escalate.
+Model-based always: planning, survey, registry/dedup, recipient matching, Slack, verify,
+holding checks.
 
 ## Phases and gates
 
-| Phase | Builds | Gate (scored against the manifest) |
+| Phase | Builds | Gate |
 |---|---|---|
-| P0 | tree + all leaves as fakes, unit tests (like `tests/test_restock.py`'s `FakeEngine`) | every branch reachable; retry bounds hold; no double notify across a registry restart |
-| P1 | Survey, ReadInPlace, Deliver against the real cell; stubs for the models until they exist | ≥ 90 % of packages with a visible label notified to the right person; second sweep sends 0 notices; out-of-reach packages listed, not failed |
-| Gate D | depth: add aligned depth to the engine camera (worktree change; the D455 asset has it), or monocular box + known deck plane | face pose within ±10 mm, ±5° on 20 packages |
-| Gate H | probe: horizontal suction pick from the shelf front | 10/10 pick-and-return on levels 3-5 |
-| Gate T | probe: tip a carton 90° on the table | 8/10 |
-| P2 | manipulation branch + recovery | packages without a visible label read or escalated; none dropped or left held |
-| P3 | clutter layouts (stacked, tilted); picks only from the top of a stack | same metrics on clutter restocks |
+| P0 ✓ | tree, fakes, tests | every branch, retry bounds, restart without double notice, no-oracle lint (`tests/test_mailroom.py`, `test_no_oracle.py`) |
+| P1a | live survey + locate + dedup + post location | every manifest package with a front label on levels 3-5 located or escalated; second sweep posts 0 notices |
+| P1b | recipient reading live | ≥ 90 % notified to the right person; **0 wrong**; `probes/score_mailroom.py` |
+| G3 map | full scan-reach map | prerequisite for P1a viewpoints (PLAN.md: partial) |
+| Code128 | `label_read.py --standoff 120` and `150` | decides whether the tracking number can be the tier-2 key |
+| Gate D | face pose: engine depth (D455 asset has it) or monocular + deck plane | ±10 mm, ±5° on 20 packages |
+| Gate H | horizontal pick from the shelf front, incl. pull-out, turn to the table, 4 kg torque, cup-angle check | 10/10, neighbours move < 10 mm |
+| Gate V | wrist cam sees all 4 sides of the largest carton at SPOT_MM, 120-150 mm (does a 450 mm carton fit the 500 x 600 table?) | all sides |
+| Gate T | tip a carton 90° on the table | 8/10 |
+| P2 | manipulation branch + cleanup | hidden labels read or escalated; none dropped or held |
+| P3 | clutter restocks; picks only from the top of a stack | same metrics |
 
-P1 alone delivers the end-to-end goal (scan → read → Slack) for most packages.
+## v1 as built (`mailroom/`)
 
-## Dependencies
+| File | What |
+|---|---|
+| `tree.py` | the tree, leaves, `Context`, `sweep()` |
+| `bt.py` | `AsyncAction`, `Check`, `Cursor` |
+| `ports.py`, `model.py` | protocols, data, reason codes, `Skill` |
+| `registry.py`, `fingerprint.py` | write-through registry, dHash |
+| `recipient.py` | roster matching: margin over the runner-up, initials tie, mailstop breaks ties |
+| `viam_io.py` | live ports: decks and viewpoints from the frame system, motion to wrist-cam poses, label localisation, RapidOCR reader, Slack |
+| `fakes.py` | synthetic shelf |
+| `run.py` | `python -m mailroom.run --fake` / `--live [--slack]` |
 
-- `packages` / `labels` models: gen1 is generating now; training follows.
-- OCR model: the benchmark on generated label crops (not run yet).
-- Depth (Gate D) for any picking.
-- The mobile base for levels 1-2 and other shelves.
+Placeholder until the `labels` model is trained: label boxes come from barcode symbol
+**positions** (contents discarded), and packages without a visible label aren't found.
+Pass `--labels-vision` / `--packages-vision` once the models are deployed.
 
-## Decisions for Brandon
+Offline results: 19 tree tests; the reader on rendered labels named the right person on 6/6
+clean labels, and never the wrong person on 6/6 heavily worn ones.
 
-1. **Where it goes back.** The original spot (as asked), or a "scanned" area with the label
-   facing out, which makes later sweeps trivial. Default: the original spot, label facing
-   out.
-2. **Where the runner lives.** Start as a client script (`probes/mailroom.py`) for fast
-   iteration, then move into `module/` as `package-shelf:mailroom`, a generic service with
-   DoCommand `start` / `stop` / `status`, beside `stocker`. Default: script first.
-3. **py_trees** as the framework. Default: yes.
+## Decisions (defaults taken)
+
+1. Place back at the original spot, label facing out.
+2. Script first (`mailroom/run.py`), a `package-shelf:mailroom` service later.
+3. py_trees.

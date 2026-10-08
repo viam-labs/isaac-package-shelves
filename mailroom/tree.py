@@ -1,0 +1,308 @@
+"""The sweep: survey the reachable shelf, then handle each package seen (docs/behavior-tree.md).
+
+First version, no manipulation:
+
+    sweep (Sequence, memory)
+    ├── Cleanup                         gripper must be empty, else escalate and stop
+    ├── Survey: Cursor over viewpoints
+    │   └── Selector [Sequence [LookFrom, CaptureLocate], ViewpointUnreachable]
+    ├── Handle: Cursor over candidates (next unhandled)
+    │   └── Selector
+    │       ├── IsKnown                 tier 1: same place, size, label fingerprint
+    │       ├── Sequence
+    │       │   ├── LabelVisible        else reason not_visible
+    │       │   ├── LookAtLabel         close view at `standoff_mm`
+    │       │   ├── ReadLabel           allowlisted symbols + OCR
+    │       │   ├── Resolve             roster match, else low_confidence
+    │       │   └── Selector [AlreadyNotified, Notify]    tier 2: tracking number
+    │       └── Escalate                routes on the reason code
+    └── EndSweep                        age the registry, post the sweep summary
+
+The manipulation branch (take it to the table) slots in as a second option inside the
+read Selector once Gates D, H, V pass.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import List, Optional
+
+import py_trees
+from py_trees.common import Status
+
+from . import recipient as rcp
+from .bt import AsyncAction, Check, Cursor
+from .model import (HOLDING, LOW_CONFIDENCE, NOT_VISIBLE, NOTIFY_FAILED, UNREACHABLE,
+                    UNREADABLE, Candidate, Outcome, Reading, Viewpoint)
+from .registry import Registry, key_for
+
+
+@dataclass
+class Config:
+    standoff_mm: float = 150.0        # close view for reading (label_read.py --standoff 120/150)
+    merge_mm: float = 60.0            # two sightings this close on one level are one package
+    summary: bool = True              # post a one-line summary per sweep
+
+
+@dataclass
+class Context:
+    mover: object
+    camera: object
+    perception: object
+    reader: object
+    gripper: object
+    notifier: object
+    registry: Registry
+    people: List[rcp.Person]
+    viewpoints: List[Viewpoint]
+    config: Config = field(default_factory=Config)
+    log_path: Optional[Path] = None
+    # sweep state
+    vp_i: int = 0
+    vp: Optional[Viewpoint] = None
+    candidates: List[Candidate] = field(default_factory=list)
+    taken: set = field(default_factory=set)
+    current: Optional[Candidate] = None
+    reading: Optional[Reading] = None
+    match: Optional[rcp.Match] = None
+    key: str = ""
+    seen_keys: set = field(default_factory=set)
+    surveyed: set = field(default_factory=set)
+    stats: Counter = field(default_factory=Counter)
+    events: list = field(default_factory=list)
+
+    def reset_sweep(self) -> None:
+        self.vp_i, self.vp, self.candidates, self.taken = 0, None, [], set()
+        self.current, self.reading, self.match, self.key = None, None, None, ""
+        self.seen_keys, self.surveyed, self.stats = set(), set(), Counter()
+
+    def event(self, leaf: str, out: Outcome, seconds: float) -> None:
+        rec = {"t": round(time.time(), 3), "leaf": leaf, "ok": out.ok, "reason": out.reason,
+               "s": round(seconds, 3), "candidate": self.current.id if self.current else None,
+               "evidence": out.evidence}
+        self.events.append(rec)
+        if self.log_path:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.log_path.open("a") as f:
+                f.write(json.dumps(rec, default=str) + "\n")
+
+    def merge(self, found: List[Candidate]) -> None:
+        """Add one frame's packages; a package seen from two viewpoints is kept once, the
+        sighting with a visible label winning."""
+        for c in found:
+            same = next((o for o in self.candidates if o.shelf == c.shelf and o.level == c.level
+                         and math.dist(o.position_mm, c.position_mm) <= self.config.merge_mm), None)
+            if same is None:
+                c.id = f"{c.shelf}/L{c.level}/{len(self.candidates):02d}"
+                self.candidates.append(c)
+            elif c.label_visible and not same.label_visible:
+                c.id = same.id
+                self.candidates[self.candidates.index(same)] = c
+
+    def where(self, c: Candidate) -> str:
+        return f"{c.shelf} level {c.level}, bay {c.bay}"
+
+
+# --- leaves -------------------------------------------------------------------------------
+
+class Cleanup(AsyncAction):
+    async def run(self) -> Outcome:
+        if await self.ctx.gripper.is_holding():
+            await self.ctx.notifier.post(":warning: Mailroom sweep stopped: the gripper is holding "
+                                         "something at the start of a sweep.")
+            return Outcome(False, HOLDING)
+        return Outcome(True)
+
+
+class LookFrom(AsyncAction):
+    async def run(self) -> Outcome:
+        return await self.ctx.mover.look_from(self.ctx.vp)
+
+
+class CaptureLocate(AsyncAction):
+    async def run(self) -> Outcome:
+        frame = await self.ctx.camera.capture(self.ctx.vp)
+        found = await self.ctx.perception.locate(frame)
+        self.ctx.merge(found)
+        self.ctx.surveyed.add((self.ctx.vp.shelf, self.ctx.vp.level))
+        return Outcome(True, evidence={"found": len(found)})
+
+
+class ViewpointUnreachable(AsyncAction):
+    async def run(self) -> Outcome:
+        self.ctx.stats["viewpoints_unreachable"] += 1
+        return Outcome(True, evidence={"viewpoint": asdict(self.ctx.vp)})
+
+
+class IsKnown(AsyncAction):
+    async def run(self) -> Outcome:
+        c = self.ctx.current
+        e = self.ctx.registry.match(c)
+        if e is None:
+            return Outcome(False)
+        self.ctx.seen_keys.add(e.key)
+        self.ctx.stats["known"] += 1
+        return Outcome(True, evidence={"key": e.key})
+
+
+class LookAtLabel(AsyncAction):
+    async def run(self) -> Outcome:
+        out = await self.ctx.mover.look_at_label(self.ctx.current, self.ctx.config.standoff_mm)
+        return out if out.ok else Outcome(False, UNREACHABLE, out.evidence)
+
+
+class ReadLabel(AsyncAction):
+    async def run(self) -> Outcome:
+        frame = await self.ctx.camera.capture(None)
+        r = await self.ctx.reader.read(frame, self.ctx.current)
+        self.ctx.reading = r
+        if not r.tracking and not r.ship_to:
+            return Outcome(False, UNREADABLE)
+        return Outcome(True, evidence={"tracking": r.tracking, "lines": len(r.ship_to)})
+
+
+class Resolve(AsyncAction):
+    async def run(self) -> Outcome:
+        m = rcp.resolve(self.ctx.reading.ship_to, self.ctx.people) if self.ctx.reading.ship_to else None
+        self.ctx.match = m
+        if m is None or m.person is None:
+            return Outcome(False, LOW_CONFIDENCE, {"why": m.reason if m else "no SHIP TO text"})
+        self.ctx.key = key_for(self.ctx.reading.tracking, m.person.id, self.ctx.current)
+        return Outcome(True, evidence={"recipient": m.person.id, "score": round(m.score, 3),
+                                       "by": m.reason})
+
+
+class AlreadyNotified(AsyncAction):
+    async def run(self) -> Outcome:
+        if not self.ctx.registry.notified(self.ctx.key):
+            return Outcome(False)
+        self.ctx.registry.seen_again(self.ctx.key, self.ctx.current)
+        self.ctx.seen_keys.add(self.ctx.key)
+        self.ctx.stats["already_notified"] += 1
+        return Outcome(True, evidence={"key": self.ctx.key})
+
+
+class Notify(AsyncAction):
+    async def run(self) -> Outcome:
+        c, r, p = self.ctx.current, self.ctx.reading, self.ctx.match.person
+        lines = [f":package: Package for *{p.name}* ({p.mailstop})"]
+        if r.carrier or r.tracking:
+            lines.append(f"{r.carrier} {r.tracking}".strip())
+        lines.append(f"Location: {self.ctx.where(c)}")
+        try:
+            await self.ctx.notifier.post("\n".join(lines))
+        except Exception as e:  # noqa: BLE001
+            return Outcome(False, NOTIFY_FAILED, {"error": str(e)[:200]})
+        self.ctx.registry.mark_notified(self.ctx.key, c, p.id, p.name, r.tracking)
+        self.ctx.seen_keys.add(self.ctx.key)
+        self.ctx.stats["notified"] += 1
+        return Outcome(True, evidence={"key": self.ctx.key, "recipient": p.id, "level": c.level,
+                                       "position_mm": c.position_mm})
+
+
+class Escalate(AsyncAction):
+    """Every package not delivered ends here. Out of reach is recorded, not posted (it is
+    a known limit until the mobile base exists); anything else is posted once."""
+
+    TEXT = {NOT_VISIBLE: "no shipping label visible (needs turning; manipulation not enabled)",
+            UNREADABLE: "label seen but nothing could be read",
+            LOW_CONFIDENCE: "label read but the recipient isn't certain",
+            NOTIFY_FAILED: "recipient found but the Slack post failed"}
+
+    async def run(self) -> Outcome:
+        c = self.ctx.current
+        reason = c.reason or "unknown"
+        self.ctx.stats[f"escalated_{reason}"] += 1
+        if reason == UNREACHABLE:
+            self.ctx.registry.mark_escalated(c, reason, posted=False)
+            return Outcome(True, evidence={"reason": reason})
+        posted = False
+        if self.ctx.registry.should_escalate(c):
+            msg = f":grey_question: Package at {self.ctx.where(c)}: {self.TEXT.get(reason, reason)}."
+            m = self.ctx.match
+            if reason == LOW_CONFIDENCE and m and m.runner_up:
+                msg += f" Best guess: {m.runner_up.name}."
+            if self.ctx.reading and self.ctx.reading.tracking:
+                msg += f" Tracking {self.ctx.reading.tracking}."
+            try:
+                await self.ctx.notifier.post(msg)
+                posted = True
+            except Exception:  # noqa: BLE001 - nothing further to escalate to
+                pass
+        self.ctx.registry.mark_escalated(c, reason, posted)
+        return Outcome(True, evidence={"reason": reason, "posted": posted, "level": c.level,
+                                       "position_mm": c.position_mm})
+
+
+class EndSweep(AsyncAction):
+    async def run(self) -> Outcome:
+        gone = self.ctx.registry.end_sweep(self.ctx.seen_keys, self.ctx.surveyed)
+        s = self.ctx.stats
+        s["packages"] = len(self.ctx.candidates)
+        s["picked_up"] = len(gone)
+        if self.ctx.config.summary:
+            esc = sum(v for k, v in s.items() if k.startswith("escalated_"))
+            await self.ctx.notifier.post(
+                f"Sweep done: {s['packages']} packages seen, {s['notified']} notified, "
+                f"{s['known'] + s['already_notified']} already notified, {esc} not handled "
+                f"({s['escalated_unreachable']} out of reach), {s['picked_up']} picked up.")
+        return Outcome(True, evidence=dict(s))
+
+
+# --- tree -----------------------------------------------------------------------------------
+
+def _next_viewpoint(ctx: Context):
+    if ctx.vp_i >= len(ctx.viewpoints):
+        return None
+    ctx.vp_i += 1
+    return ctx.viewpoints[ctx.vp_i - 1]
+
+
+def _next_candidate(ctx: Context):
+    for c in ctx.candidates:
+        if c.id not in ctx.taken and not c.stale:
+            ctx.taken.add(c.id)
+            return c
+    return None
+
+
+def _bind_candidate(ctx: Context, c) -> None:
+    ctx.current, ctx.reading, ctx.match, ctx.key = c, None, None, ""
+
+
+def build(ctx: Context) -> py_trees.behaviour.Behaviour:
+    seq = lambda name, *kids: py_trees.composites.Sequence(name, memory=True, children=list(kids))  # noqa: E731
+    sel = lambda name, *kids: py_trees.composites.Selector(name, memory=True, children=list(kids))  # noqa: E731
+
+    survey = Cursor(ctx, "Survey",
+                    sel("view", seq("look", LookFrom(ctx), CaptureLocate(ctx)), ViewpointUnreachable(ctx)),
+                    _next_viewpoint, lambda c, vp: setattr(c, "vp", vp))
+    read = seq("read in place",
+               Check(ctx, "LabelVisible", lambda c: c.current.label_visible, NOT_VISIBLE),
+               LookAtLabel(ctx), ReadLabel(ctx), Resolve(ctx),
+               sel("deliver", AlreadyNotified(ctx), Notify(ctx)))
+    handle = Cursor(ctx, "Handle", sel("one package", IsKnown(ctx), read, Escalate(ctx)),
+                    _next_candidate, _bind_candidate)
+    return seq("sweep", Cleanup(ctx), survey, handle, EndSweep(ctx))
+
+
+async def sweep(ctx: Context, tick_s: float = 0.05, max_s: float = 3600.0) -> Status:
+    """Run one sweep to completion."""
+    import asyncio
+
+    ctx.reset_sweep()
+    root = build(ctx)
+    t0 = time.monotonic()
+    while True:
+        root.tick_once()
+        if root.status in (Status.SUCCESS, Status.FAILURE):
+            return root.status
+        if time.monotonic() - t0 > max_s:
+            root.stop(Status.INVALID)
+            return Status.FAILURE
+        await asyncio.sleep(tick_s)

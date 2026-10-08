@@ -9,6 +9,8 @@ dependencies = [
     "zxing-cpp",
     "numpy",
     "usd-core",
+    "py-trees>=2.2",
+    "rapidocr-onnxruntime>=1.4.4",
 ]
 
 [dependency-groups]
