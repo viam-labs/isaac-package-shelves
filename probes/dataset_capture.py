@@ -26,6 +26,7 @@ copy with the boxes drawn (look at those before training on anything).
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import asyncio
 import io
 import json
@@ -90,6 +91,15 @@ class Lens:
             v = self.cy - self.fy * c[:, 1] / depth
         return np.column_stack([u, v]), depth
 
+    def clip_box(self, pts_mm):
+        """Pixel box of points clipped to the image, or None if any is behind the lens."""
+        uv, depth = self.project(pts_mm)
+        if np.any(depth <= 10):
+            return None
+        x0, y0 = uv.min(0)
+        x1, y1 = uv.max(0)
+        return [max(0.0, float(x0)), max(0.0, float(y0)), min(float(self.w), float(x1)), min(float(self.h), float(y1))]
+
     def bbox(self, pts_mm):
         """Clipped pixel box of points, or None if behind the lens / off-image / tiny."""
         uv, depth = self.project(pts_mm)
@@ -119,26 +129,47 @@ def package_corners(m):
             for sx in (-1, 1) for sy in (-1, 1) for sz in (0, 1)], (p, q, (dx, dy, dz))
 
 
-def package_samples(p, q, dims, eye):
-    """Points on the faces turned towards the eye: each face's centre and four points
-    toward its corners, 2 mm inside the surface (so a ray to them stops on that face).
-    Not the box's centre: a ray to an interior point always meets the surface first."""
-    dx, dy, dz = dims
+GRID = 6   # samples per side of each facing face
+
+
+def package_samples(m, eye, n=GRID):
+    """A grid of points on each face turned towards the eye, 2 mm inside the COLLIDER (so a
+    ray to them stops on that face), each with the corners of its grid cell on the DRAWN box.
+    Flat mail collides as a 15 mm box over 3-8 mm of drawn paper: rays need the collider,
+    the image box needs what is drawn.
+    Returns [(ray target, [4 drawn cell corners])]."""
+    dx, dy, dz = m["dims_mm"]
+    vz = VISUAL_THICKNESS.get(m["slot"]) or dz
+    p = np.array(m["settled_mm"], dtype=float)
+    q = m["settled_wxyz"]
     half = np.array([dx / 2, dy / 2, dz / 2])
     centre = p + qrot(q, (0, 0, dz / 2))
+    edges = np.linspace(-1, 1, n + 1)
+    mids = (edges[:-1] + edges[1:]) / 2
+
+    def drawn(local):   # collider-centred local point -> world point on the drawn box
+        x, y, z = local
+        return p + qrot(q, (x, y, (z + dz / 2) * vz / dz))
+
     out = []
     for axis in range(3):
-        n = np.zeros(3)
-        n[axis] = 1
-        nw = qrot(q, n)
-        sign = 1 if (eye - centre) @ nw > 0 else -1
+        nrm = np.zeros(3)
+        nrm[axis] = 1
+        sign = 1 if (eye - centre) @ qrot(q, nrm) > 0 else -1
         a1, a2 = [i for i in range(3) if i != axis]
-        for s1, s2 in ((0, 0), (0.6, 0.6), (-0.6, 0.6), (0.6, -0.6), (-0.6, -0.6)):
-            local = np.zeros(3)
-            local[axis] = sign * (half[axis] - 2.0)
-            local[a1] = s1 * half[a1]
-            local[a2] = s2 * half[a2]
-            out.append(centre + qrot(q, local))
+        for i in range(n):
+            for j in range(n):
+                local = np.zeros(3)
+                local[axis] = sign * (half[axis] - 2.0)
+                local[a1], local[a2] = mids[i] * half[a1], mids[j] * half[a2]
+                cell = []
+                for e1, e2 in ((edges[i], edges[j]), (edges[i + 1], edges[j]),
+                               (edges[i + 1], edges[j + 1]), (edges[i], edges[j + 1])):
+                    c = np.zeros(3)
+                    c[axis] = sign * half[axis]
+                    c[a1], c[a2] = e1 * half[a1], e2 * half[a2]
+                    cell.append(drawn(c))
+                out.append((centre + qrot(q, local), cell))
     return out
 
 
@@ -163,20 +194,24 @@ def decal_points(m, d, uv_inset=0.15):
 
 # --------------------------------------------------------------------------- annotate
 
-async def annotate(world, lens, manifest):
-    """Boxes for everything visible in this camera's current view."""
+async def annotate(world, lens, manifest, debug=None):
+    """Boxes for everything visible in this camera's current view. When `debug` is a list,
+    each candidate's test (incidence angle, box, every ray's hit) is appended to it."""
     eye = lens.t
     rays, owners = [], []
     cand = []
+    cand_angle = {}
+    cells = {}   # (candidate, ray) -> drawn grid cell, for packages
     for m in manifest["packages"]:
         if not m.get("settled_mm"):
             continue
-        corners, (p, q, dims) = package_corners(m)
+        corners, _ = package_corners(m)
         box = lens.bbox(corners)
         if box:
             cand.append(("package", m, None, box))
-            for s in package_samples(p, q, dims, eye):
+            for s, cell in package_samples(m, eye):
                 owners.append((len(cand) - 1, s))
+                cells[(len(cand) - 1, len(owners) - 1)] = cell
         for d in m.get("decals", []):
             if d.get("class") not in ("shipping_label", "other_label"):
                 continue
@@ -184,10 +219,14 @@ async def annotate(world, lens, manifest):
             view = corners[0] - eye
             ang = math.degrees(math.acos(max(-1, min(1, -(view @ normal) / np.linalg.norm(view)))))
             if ang > MAX_LABEL_ANGLE:
+                if debug is not None:
+                    debug.append({"kind": "label", "slot": m["slot"], "decal": d["name"],
+                                  "class": d["class"], "angle": round(ang, 1), "rejected": "angle"})
                 continue
             box = lens.bbox(corners)
             if box:
                 cand.append(("label", m, d, box))
+                cand_angle[len(cand) - 1] = round(ang, 1)
                 for s in samples:
                     owners.append((len(cand) - 1, s))
     for _, s in owners:
@@ -196,18 +235,44 @@ async def annotate(world, lens, manifest):
         rays.append({"from_mm": eye.tolist(), "along": (vec / dist).tolist(), "distance_mm": dist + 40})
     hits = (await world.do_command({"command": "raycasts", "rays": rays}))["rays"] if rays else []
     seen = [0] * len(cand)
-    for (ci, s), hit in zip(owners, hits):
+    ray_log = [[] for _ in cand]
+    seen_cells = [[] for _ in cand]
+    for ri, ((ci, s), hit) in enumerate(zip(owners, hits)):
         kind, m, d, _ = cand[ci]
         expect = float(np.linalg.norm(s - eye))
-        ok = hit.get("hit") and f"/World/{m['slot']}/" in (hit.get("collider", "") + "/") \
-            and abs(hit["distance_mm"] - expect) < (25 if kind == "package" else 20)  # envelopes collide 15 mm thick over 3-8 mm of paper
+        ok = hit.get("hit") and f"/World/{m['slot']}/" in (hit.get("collider", "") + "/")
+        if kind == "package":
+            ok = ok and abs(hit["distance_mm"] - expect) < 25
+        # a label that faces the camera (the angle gate) is visible when its own package is the
+        # first thing the ray meets. No distance test: an envelope collides 15 mm thick over 4 mm
+        # of drawn paper, so a ray stops 11 mm / cos(angle) short of the label - past 20 mm
+        # beyond ~57 deg, which silently dropped labels seen at a slant
         seen[ci] += bool(ok)
+        if ok and (ci, ri) in cells:
+            seen_cells[ci].extend(cells[(ci, ri)])
+        ray_log[ci].append({"collider": hit.get("collider", "")[-48:] if hit.get("hit") else None,
+                            "dd_mm": round(hit["distance_mm"] - expect, 1) if hit.get("hit") else None,
+                            "ok": bool(ok)})
     objs = []
-    for (kind, m, d, box), n in zip(cand, seen):
-        need = 2   # of 15 points on a package's facing faces, of 5 on a label
+    for ci, ((kind, m, d, box), n) in enumerate(zip(cand, seen)):
+        need = 2   # grid points on a package's facing faces; of 5 on a label
+        if debug is not None:
+            debug.append({"kind": kind, "slot": m["slot"], "decal": d["name"] if d else None,
+                          "class": d["class"] if d else None, "angle": cand_angle.get(ci),
+                          "box": [round(v) for v in box], "hits": n, "kept": n >= need,
+                          "rays": ray_log[ci] if kind == "label" else
+                          dict(Counter((r["collider"] or "-").split("/")[-3] if r["ok"] is False else "own"
+                                       for r in ray_log[ci]))})
         if n < need:
             continue
         if kind == "package":
+            # the box is what can be seen: the visible grid cells, not the whole package
+            vis = lens.clip_box(seen_cells[ci])
+            if not vis:
+                continue
+            box = [max(box[0], vis[0]), max(box[1], vis[1]), min(box[2], vis[2]), min(box[3], vis[3])]
+            if box[2] - box[0] < MIN_PX or box[3] - box[1] < MIN_PX:
+                continue
             objs.append({"label": PACKAGE_CLASS[m["kind"]], "bbox": box, "slot": m["slot"],
                          "set": "packages"})
         else:
@@ -270,10 +335,12 @@ async def shoot(robot, world, cam_name, manifest, out, view_id, overlay, meta):
     images, _ = await cam.get_images()
     jpg = images[0].data
     lens = Lens(k, pose)
-    objs = await annotate(world, lens, manifest)
+    debug = []
+    objs = await annotate(world, lens, manifest, debug)
     (out / "images" / f"{view_id}.jpg").write_bytes(jpg)
     rec = {"id": view_id, "camera": cam_name, "width": lens.w, "height": lens.h,
-           "restock": manifest["restock_id"], "objects": objs, **meta}
+           "restock": manifest["restock_id"], "objects": objs, **meta,
+           "lens": {"intrinsics": k, "pose": pose}, "debug": debug}
     (out / "annotations" / f"{view_id}.json").write_text(json.dumps(rec, indent=1))
     if overlay:
         im = Image.open(io.BytesIO(jpg)).convert("RGB")
@@ -302,7 +369,7 @@ async def main():
     ap.add_argument("--overlay", action="store_true")
     a = ap.parse_args()
     out = Path(a.out)
-    for sub in ("images", "annotations", "overlays"):
+    for sub in ("images", "annotations", "overlays", "manifests"):
         (out / sub).mkdir(parents=True, exist_ok=True)
     robot = await connect()
     stats = {"images": 0, "objects": {}}
@@ -319,6 +386,7 @@ async def main():
             wear = a.wear * (1.5 if rng.random() < a.harsh_frac else 1.0)
             manifest = await stock.do_command({"command": "restock", "seed": seed, "count": a.count,
                                                "wear": wear, "layout": a.layout})
+            (out / "manifests" / f"r{seed}.json").write_text(json.dumps(manifest))
             have = {n.name for n in robot.resource_names}
             for cam in [c for c in a.fixed.split(",") if c and c in have]:
                 objs = await shoot(robot, world, cam, manifest, out, f"r{seed}_{cam}", a.overlay,
