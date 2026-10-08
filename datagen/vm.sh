@@ -5,6 +5,7 @@
 #                                   (one reboot) and Isaac 6.1 - ~20 min, see `status`
 #   datagen/vm.sh status            bootstrap progress and GPU
 #   datagen/vm.sh push              copy the code + mirrored assets, build the package pool
+#   datagen/vm.sh sync              re-copy only the code (after an edit)
 #   datagen/vm.sh smoke             1 scene, 2 views, overlays -> fetched to .scratch/datagen/smoke
 #   datagen/vm.sh run RUN V0 V1 [SCENES] [VIEWS]
 #                                   variants V0..V1 into /opt/pkgshelf/data/datagen/RUN, in the
@@ -36,6 +37,9 @@ push)
     tar -C "$REPO/assets" -czf - mirror | ssh_vm "tar -C $ROOT/data -xzf -"
     ssh_vm "sudo google_metadata_script_runner startup; cd $ROOT/isaac-package-shelf && \
         $ENV .venv/bin/python packages/pool.py >/dev/null && echo pool built" ;;
+sync)
+    tar -C "$REPO" -czf - datagen shelf packages scripts configs \
+        | ssh_vm "tar -C $ROOT/isaac-package-shelf -xzf -" ;;
 smoke)
     ssh_vm "cd $ROOT/isaac-package-shelf && rm -rf $ROOT/data/datagen/smoke && \
         $ENV timeout 1800 $PY datagen/generate.py --smoke --variant 1 --out $ROOT/data/datagen/smoke \
@@ -61,5 +65,5 @@ fetch)
 stop)
     "$REPO/scripts/cloud_vm/stop_vm.sh" ;;
 *)
-    sed -n 2,17p "$0"; exit 1 ;;
+    sed -n 2,18p "$0"; exit 1 ;;
 esac

@@ -20,13 +20,13 @@ Run with Isaac's python (the VM's /opt/pkgshelf/isaac-venv/bin/python):
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import math
 import os
 import random
 import sys
 import time
+import types
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -133,7 +133,7 @@ for s in pool:
     x = UsdGeom.Xformable(prim)
     x.ClearXformOpOrder()
     x.AddTranslateOp().Set(Gf.Vec3d(*[v * MM for v in parks[s["name"]]]))
-    x.AddOrientOp().Set(Gf.Quatd(1, 0, 0, 0))
+    x.AddOrientOp(UsdGeom.XformOp.PrecisionFloat).Set(Gf.Quatf(1, 0, 0, 0))   # as the package USD authors it
 cam_prim = UsdGeom.Camera.Define(stage, "/World/DataCam")
 cam_prim.CreateClippingRangeAttr(Gf.Vec2f(0.02, 100.0))   # USD's 1.0 m default near plane hides close shelves
 wait_loaded()
@@ -155,6 +155,24 @@ def step_physics(n=SETTLE_STEPS):
 def yaw_quat(deg):
     h = math.radians(deg) / 2
     return np.array([math.cos(h), 0.0, 0.0, math.sin(h)])
+
+
+async def _sleep(seconds, *_a, **_k):
+    """stocker's waits for the sim to settle: step physics for that long instead."""
+    step_physics(int(round(float(seconds) * PHYSICS_HZ)))
+
+
+# stocker's own name for asyncio becomes a shim: the real module (Kit's loop) is untouched
+stocker.asyncio = types.SimpleNamespace(sleep=_sleep)
+
+
+def drive(coro):
+    """Run a coroutine whose only awaits are do_command and _sleep (neither suspends)."""
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as done:
+        return done.value
 
 
 async def do_command(cmd):
@@ -336,38 +354,51 @@ def apply_semantics(manifest):
 render = rep.create.render_product(str(cam_prim.GetPath()), (a.width, a.height))
 rgb_an = rep.AnnotatorRegistry.get_annotator("rgb")
 box_an = rep.AnnotatorRegistry.get_annotator("bounding_box_2d_tight")
-rgb_an.attach([render])
-box_an.attach([render])
+loose_an = rep.AnnotatorRegistry.get_annotator("bounding_box_2d_loose")   # full extent, hidden parts too
+for an in (rgb_an, box_an, loose_an):
+    an.attach([render])
 
 
 def capture():
     rep.orchestrator.step(rt_subframes=a.subframes)
     img = np.asarray(rgb_an.get_data())[..., :3]
-    raw = box_an.get_data()
-    return img, raw
+    return img, box_an.get_data(), loose_an.get_data()
 
 
-def boxes_from(raw):
+def boxes_from(raw, loose):
+    """Tight boxes (visible pixels) for every labelled prim, dropping those mostly hidden:
+    tight area / loose area (the whole object, hidden parts included) is the visible share.
+    (occlusionRatio comes back unset from this annotator in Isaac 6.1.)"""
+    full = {}
+    lpaths = loose["info"].get("primPaths") or []
+    for i, row in enumerate(loose["data"]):
+        if i < len(lpaths):
+            full[lpaths[i]] = max(1.0, float(row["x_max"] - row["x_min"] + 1) * float(row["y_max"] - row["y_min"] + 1))
     data, info = raw["data"], raw["info"]
     id2 = {int(k): v for k, v in info["idToLabels"].items()}
     paths = info.get("primPaths") or []
     objs = []
     for i, row in enumerate(data):
-        cls = id2.get(int(row["semanticId"]), {}).get("class", "")
-        cls = cls.split(",")[0].strip()
-        if cls not in ("box", "envelope", "mailer") + LABEL_CLASSES:
-            continue
-        occ = float(row["occlusionRatio"]) if "occlusionRatio" in row.dtype.names else 0.0
-        if occ > 1.0 - a.min_visible:
+        # labels merge down the hierarchy ("mailer,shipping_label"): the most specific wins
+        names = [c.strip() for c in str(id2.get(int(row["semanticId"]), {}).get("class", "")).split(",")]
+        cls = next((c for c in names if c in LABEL_CLASSES), None) or \
+            next((c for c in names if c in ("box", "envelope", "mailer")), None)
+        if not cls:
             continue
         x0, y0, x1, y1 = (float(row[k]) for k in ("x_min", "y_min", "x_max", "y_max"))
-        if x1 - x0 < 22 or y1 - y0 < 12:
+        if x1 - x0 < 24 or y1 - y0 < 16 or (x1 - x0) * (y1 - y0) < 900:
             continue
         path = paths[i] if i < len(paths) else ""
+        visible = (x1 - x0 + 1) * (y1 - y0 + 1) / full.get(path, (x1 - x0 + 1) * (y1 - y0 + 1))
+        if visible < a.min_visible:
+            continue
+        occ = round(1.0 - min(1.0, visible), 3)
         parts = path.split("/")
         o = {"label": cls, "bbox": [x0, y0, x1 + 1, y1 + 1], "occlusion": round(occ, 3),
              "slot": parts[2] if len(parts) > 2 else "",
              "set": "labels" if cls in LABEL_CLASSES else "packages"}
+        if a.smoke:
+            o["classes"] = names
         if "Decals" in parts:
             o["decal"] = parts[parts.index("Decals") + 1]
         objs.append(o)
@@ -394,7 +425,7 @@ def save(view_id, img, objs, meta):
 
 # --------------------------------------------------------------------------- main loop
 
-async def main():
+def main():
     seed0 = a.seed0 if a.seed0 is not None else max(0, a.variant) * 1000
     stats = {"images": 0, "objects": {}, "scenes": 0, "seconds": 0.0}
     t0 = time.monotonic()
@@ -406,8 +437,8 @@ async def main():
         n_shelf_slots = sum(len(s.levels_mm) for s in cell.shelves)
         count = min(len(pool) - 4, rng.randint(max(6, n_shelf_slots), max(8, 2 * n_shelf_slots + 6)))
         try:
-            manifest = await stocker.restock(do_command, seed=seed, count=count, settle_s=0.0,
-                                             cell=cell, wear_scale=wear, layout=layout)
+            manifest = drive(stocker.restock(do_command, seed=seed, count=count, settle_s=0.0,
+                                             cell=cell, wear_scale=wear, layout=layout))
         except Exception as e:  # noqa: BLE001 - a planner that cannot fill this variant
             print(f"scene {seed}: restock failed: {e}", flush=True)
             continue
@@ -418,8 +449,8 @@ async def main():
             rep.orchestrator.step(rt_subframes=2)
         for v in range(a.views):
             meta = place_camera(rng, manifest)
-            img, raw = capture()
-            objs = boxes_from(raw)
+            img, raw, loose = capture()
+            objs = boxes_from(raw, loose)
             view_id = f"v{max(0, a.variant):03d}_s{seed}_{v}"
             save(view_id, img, objs, {"restock": manifest["restock_id"], "seed": seed,
                                       "variant": a.variant, "view_index": v, "layout": layout,
@@ -434,5 +465,5 @@ async def main():
     print("DONE", stats, flush=True)
 
 
-asyncio.get_event_loop().run_until_complete(main())
+main()
 app.close()
