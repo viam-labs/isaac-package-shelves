@@ -49,6 +49,19 @@ tidy and clutter layouts, and pixel ground truth (tight 2D boxes, occlusion rati
 package pool, labels and wear as the cell. Run with `datagen/vm.sh`. Evaluated on the run 1
 eval set above.
 
+### gen1 (started 2026-10-08)
+
+- VM `pkgshelf-isaac`, project `shared-playground-414521`, `us-east4-c` (one L4; us-central1
+  was stocked out). Isaac 6.1, driver 580.178. First launch builds the shader cache (~10 min).
+- 60 variants x 40 scenes x 6 views (~14,400 images). Measured ~1.3 s per image plus ~25 s
+  startup per variant: ~6 h.
+- Reviewed on a 3-variant trial: boxes follow visible pixels in piles, stacks and at slants;
+  labels win over the package class they sit on (Isaac 6.1 merges semantic labels down the
+  hierarchy, "mailer,shipping_label"). `occlusionRatio` is unset in 6.1, so the visible
+  share is tight-box area / loose-box area; under 15 % is dropped, as is anything under
+  24 x 16 px.
+- Still unannotated: print baked into the Isaac carton textures ("PARCEL POST", barcodes).
+
 ## Clutter (now one axis of the generator)
 
 What run 1 does not cover, and run 2 is for: identifying boxes in a cluttered pile.
