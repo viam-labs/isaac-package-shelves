@@ -293,6 +293,9 @@ async def main():
     ap.add_argument("--seed0", type=int, default=500)
     ap.add_argument("--count", type=int, default=12)
     ap.add_argument("--wear", type=float, default=1.0)
+    ap.add_argument("--layout", default="tidy", choices=["tidy", "clutter"])
+    ap.add_argument("--harsh-frac", type=float, default=0.0,
+                    help="fraction of restocks worn at 1.5x instead of --wear")
     ap.add_argument("--wrist-views", type=int, default=6)
     ap.add_argument("--fixed", default=",".join(FIXED_CAMS))
     ap.add_argument("--out", default=".scratch/dataset/v1")
@@ -313,8 +316,9 @@ async def main():
             cur = list((await arm.get_joint_positions()).values)
             for step in ([cur[0]] + HOME[1:], HOME):   # tucked, out of the fixed cameras' way
                 await arm.move_to_joint_positions(JointPositions(values=step))
+            wear = a.wear * (1.5 if rng.random() < a.harsh_frac else 1.0)
             manifest = await stock.do_command({"command": "restock", "seed": seed, "count": a.count,
-                                               "wear": a.wear})
+                                               "wear": wear, "layout": a.layout})
             have = {n.name for n in robot.resource_names}
             for cam in [c for c in a.fixed.split(",") if c and c in have]:
                 objs = await shoot(robot, world, cam, manifest, out, f"r{seed}_{cam}", a.overlay,

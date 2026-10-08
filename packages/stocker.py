@@ -55,6 +55,12 @@ class Placement:
     sideways: bool
     label_face_world: List[float]  # unit vector the label looks along (world)
     world_mm: List[float] = field(default_factory=list)
+    # clutter layout only: the full orientation it is dropped with, which layer of a pile
+    # it is in (0 = on the deck), and what it was stacked on
+    orientation_wxyz: Optional[List[float]] = None
+    layer: int = 0
+    on: Optional[str] = None
+    pose: str = "upright"          # upright | tilted | side | end
 
 
 def _label_dir(slot: Dict[str, Any], yaw_deg: float) -> List[float]:
@@ -119,6 +125,139 @@ def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
                       sideways, _label_dir(slot, yaw))
         p.world_mm = [round(v, 1) for v in s.to_world(local)]
         out.append(p)
+    return out
+
+
+# --------------------------------------------------------------------------- clutter
+
+def _qmul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return [w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2]
+
+
+def _qrot(q, v):
+    w, x, y, z = q
+    return [(1 - 2 * (y * y + z * z)) * v[0] + 2 * (x * y - w * z) * v[1] + 2 * (x * z + w * y) * v[2],
+            2 * (x * y + w * z) * v[0] + (1 - 2 * (x * x + z * z)) * v[1] + 2 * (y * z - w * x) * v[2],
+            2 * (x * z - w * y) * v[0] + 2 * (y * z + w * x) * v[1] + (1 - 2 * (x * x + y * y)) * v[2]]
+
+
+def _qaxis(axis, deg):
+    h = math.radians(deg) / 2
+    n = math.sqrt(sum(a * a for a in axis))
+    return [math.cos(h)] + [a / n * math.sin(h) for a in axis]
+
+
+def _footprint(dims, pose):
+    """(along x, along y, height) of a package lying in POSE, before yaw."""
+    dx, dy, dz = dims
+    if pose == "side":      # rolled 90 about its x axis: height becomes dy
+        return dx, dz, dy
+    if pose == "end":       # rolled 90 about its y axis
+        return dz, dy, dx
+    return dx, dy, dz
+
+
+def plan_clutter(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
+                 shelves: Optional[List[str]] = None) -> List[Placement]:
+    """A cluttered restock: any yaw, some tilted or lying on a side or end, packed tight two
+    rows deep, smaller packages stacked on larger ones where the headroom allows, flat mail
+    heaped. Physics settles it all; the manifest reports where things came to rest."""
+    rng = random.Random(seed)
+    targets = [s for s in cell.shelves if not shelves or s.name in shelves]
+    chosen = rng.sample(pool, k=min(count, len(pool)))
+    chosen.sort(key=lambda s: -s["dims_mm"][0] * s["dims_mm"][1])
+    # ground items per (shelf, level): list of (x0, x1, y0, y1, height, placement)
+    ground: Dict[tuple, list] = {(s.name, i): [] for s in targets for i in range(len(s.levels_mm))}
+    out: List[Placement] = []
+
+    def world_q(s, yaw_local, pose, tilt):
+        # local package frame -> shelf frame: yaw about z; facing: label face (-y) out of
+        # the shelf front is yaw_local = 0
+        q = _qaxis((0, 0, 1), s.facing_deg + 90.0 + yaw_local)
+        if pose == "side":
+            q = _qmul(q, _qaxis((1, 0, 0), rng.choice((90, -90))))
+        elif pose == "end":
+            q = _qmul(q, _qaxis((0, 1, 0), rng.choice((90, -90))))
+        elif pose == "tilted":
+            q = _qmul(q, _qaxis((rng.uniform(-1, 1), rng.uniform(-1, 1), 0), tilt))
+        return q
+
+    def origin_for(s, centre_local, q, dz):
+        """World origin (bottom centre in the package's own frame) that puts the box's
+        centre at CENTRE_LOCAL (shelf frame) when turned by q."""
+        cw = s.to_world(centre_local)
+        off = _qrot(q, (0.0, 0.0, dz / 2))
+        return [round(cw[i] - off[i], 1) for i in range(3)]
+
+    for slot in chosen:
+        flat = slot["label_face"] == "+z"
+        r = rng.random()
+        pose = "upright" if flat or r < 0.7 else ("tilted" if r < 0.88 else rng.choice(("side", "end")))
+        tilt = rng.uniform(10, 35)
+        fx, fy, fh = _footprint(slot["dims_mm"], pose)
+        yaw_local = rng.uniform(-180, 180)
+        # axis-aligned extent of the yawed footprint in the shelf frame
+        c, sn = abs(math.cos(math.radians(yaw_local))), abs(math.sin(math.radians(yaw_local)))
+        ex, ey = fx * c + fy * sn, fx * sn + fy * c
+        placed = False
+        # stack on something, sometimes (always worth trying for flat mail)
+        if rng.random() < (0.6 if flat else 0.35):
+            bases = [(k, g) for k, items in ground.items() for g in items
+                     if g[5].pose in ("upright", "stacked") and g[1] - g[0] >= ex * 0.7
+                     and g[3] - g[2] >= ey * 0.7]
+            rng.shuffle(bases)
+            for (sname, lvl), g in bases:
+                s = cell.shelf(sname)
+                clear = s.clear_heights_mm()[lvl]
+                base_top = g[4]   # top of the base, above the deck
+                if base_top + fh + HEADROOM_MM > clear:
+                    continue
+                bx, by = (g[0] + g[1]) / 2, (g[2] + g[3]) / 2
+                centre = [bx + rng.uniform(-0.25, 0.25) * (g[1] - g[0]),
+                          by + rng.uniform(-0.25, 0.25) * (g[3] - g[2]),
+                          s.levels_mm[lvl] + base_top + 6.0 + fh / 2]
+                q = world_q(s, yaw_local, "upright", 0)
+                p = Placement(slot["name"], slot["kind"], s.name, lvl + 1, [round(v, 1) for v in centre],
+                              0.0, False, [0, 0, 1] if flat else [0, -1, 0],
+                              orientation_wxyz=[round(v, 6) for v in q], layer=g[5].layer + 1,
+                              on=g[5].slot, pose="stacked")
+                p.world_mm = origin_for(s, centre, q, slot["dims_mm"][2])
+                out.append(p)
+                # what sits on top can itself be a base, for 3-high piles
+                ground[(sname, lvl)].append((centre[0] - ex / 2, centre[0] + ex / 2, centre[1] - ey / 2,
+                                             centre[1] + ey / 2, base_top + fh, p))
+                placed = True
+                break
+        if placed:
+            continue
+        # on the deck: tight, two rows deep
+        for _ in range(40):
+            s = rng.choice(targets)
+            lvl = rng.randrange(len(s.levels_mm))
+            if fh + HEADROOM_MM > s.clear_heights_mm()[lvl]:
+                continue
+            x = rng.uniform(-s.width_mm / 2 + POST_CLEAR_MM + ex / 2, s.width_mm / 2 - POST_CLEAR_MM - ex / 2)
+            y = rng.uniform(10 + ey / 2, s.depth_mm - 10 - ey / 2)
+            gap = rng.uniform(0, 10)
+            hit = any(not (x + ex / 2 + gap <= g[0] or x - ex / 2 - gap >= g[1] or
+                           y + ey / 2 + gap <= g[2] or y - ey / 2 - gap >= g[3])
+                      for g in ground[(s.name, lvl)] if g[5].layer == 0)
+            if hit:
+                continue
+            # a tilted box is dropped from higher so its low corner clears the deck
+            drop = DROP_MM + (0.45 * max(fx, fy) * math.sin(math.radians(tilt)) if pose == "tilted" else 0)
+            centre = [x, y, s.levels_mm[lvl] + drop + fh / 2]
+            q = world_q(s, yaw_local, pose, tilt)
+            p = Placement(slot["name"], slot["kind"], s.name, lvl + 1, [round(v, 1) for v in centre],
+                          0.0, False, [0, 0, 1] if flat else [0, -1, 0],
+                          orientation_wxyz=[round(v, 6) for v in q], layer=0, pose=pose)
+            p.world_mm = origin_for(s, centre, q, slot["dims_mm"][2])
+            out.append(p)
+            ground[(s.name, lvl)].append((x - ex / 2, x + ex / 2, y - ey / 2, y + ey / 2, fh, p))
+            break
     return out
 
 
@@ -237,7 +376,44 @@ def _prune_old_restocks(keep: int = 3) -> None:
         shutil.rmtree(p, ignore_errors=True)
 
 
-async def _survey(do_command, placements, by_name, truth) -> List[Dict[str, Any]]:
+async def _place_in_layers(do_command, placements, by_name, truth, park_moves, settle_s, cell):
+    """Clutter: drop the deck layer (and park the rest), let it settle, then put each higher
+    layer on where its base actually came to rest, settle, and so on. Placed all at once, a
+    stacked package would land where its base was planned to be, not where it slid to."""
+    by_slot = {p.slot: p for p in placements}
+    layers = sorted({p.layer for p in placements})
+    for layer in layers:
+        moves = list(park_moves) if layer == layers[0] else []
+        for p in (p for p in placements if p.layer == layer):
+            if p.on:
+                base = by_slot[p.on]
+                got = (await do_command({"command": "prop_poses", "names": [p.on]}))
+                got = got.get("props", got).get(p.on, {})
+                if got.get("position_mm") and got.get("orientation_wxyz"):
+                    bdx, bdy, bdz = by_name[p.on]["dims_mm"]
+                    top = max(got["position_mm"][2] + _qrot(got["orientation_wxyz"], (sx * bdx / 2, sy * bdy / 2, bdz))[2]
+                              for sx in (-1, 1) for sy in (-1, 1))
+                    shift = [got["position_mm"][i] - base.world_mm[i] for i in range(2)]
+                    p.world_mm = [round(p.world_mm[0] + shift[0], 1), round(p.world_mm[1] + shift[1], 1),
+                                  round(top + 6.0, 1)]
+            moves.append({"name": p.slot, "position_mm": p.world_mm,
+                          "orientation_wxyz": p.orientation_wxyz})
+        if moves:
+            await do_command({"command": "place_props", "props": moves})
+        await asyncio.sleep(settle_s)
+    # still moving? look twice
+    first = await _survey(do_command, placements, by_name, truth, clutter=cell)
+    await asyncio.sleep(0.8)
+    manifest = await _survey(do_command, placements, by_name, truth, clutter=cell)
+    before = {m["slot"]: m["settled_mm"] for m in first}
+    for m in manifest:
+        a, b = before.get(m["slot"]), m["settled_mm"]
+        m["still_moving"] = bool(a and b and math.dist(a, b) > 2.0)
+        m["ok"] = m["ok"] and not m["still_moving"]
+    return manifest, {p.slot: 1 for p in placements}
+
+
+async def _survey(do_command, placements, by_name, truth, clutter=None) -> List[Dict[str, Any]]:
     poses = await do_command({"command": "prop_poses", "names": [p.slot for p in placements]})
     poses = poses.get("props", poses)
     manifest = []
@@ -259,18 +435,28 @@ async def _survey(do_command, placements, by_name, truth) -> List[Dict[str, Any]
             "z_err_mm": round(dz, 1) if dz is not None else None,
             "tilt_deg": round(tilt, 2) if tilt is not None else None,
             "ok": bool(pos) and err < 10 and abs(dz) < 10 and tilt < 5,
+            "layer": p.layer, "on": p.on, "pose": p.pose,
         })
+        if clutter is not None and pos:
+            # in a pile, where it was planned is not the test: it is on its shelf, above the
+            # deck it was put on and below the next, not on the floor
+            s = clutter.shelf(p.shelf)
+            top = s.levels_mm[p.level - 1]
+            manifest[-1]["ok"] = bool(pos[2] > top - 20 and pos[2] < top + s.clear_heights_mm()[p.level - 1])
     return manifest
 
 
 async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
                   seed: int, count: int = 12, shelves: Optional[List[str]] = None,
                   settle_s: float = 2.5, cell: Optional[spec.Cell] = None,
-                  wear_scale: float = 1.0) -> Dict[str, Any]:
+                  wear_scale: float = 1.0, layout: str = "tidy") -> Dict[str, Any]:
     cell = cell or spec.load()
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
-    placements = plan(cell, pool, seed, count, shelves)
+    if layout == "clutter":
+        placements = plan_clutter(cell, pool, seed, count, shelves)
+    else:
+        placements = plan(cell, pool, seed, count, shelves)
     restock_id = f"r{seed}-{int(time.time())}"
     rng = random.Random(seed * 7919 + 1)
     roster = labels.load_roster()
@@ -299,30 +485,32 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
     parks = park_positions(pool)
     moves = [{"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True}
              for n in by_name if n not in used]
-    moves += [{"name": p.slot, "position_mm": p.world_mm, "yaw_deg": p.yaw_deg, "upright": True}
-              for p in placements]
-    placed = await do_command({"command": "place_props", "props": moves})
-    placed = placed.get("placed", placed)
-    placed = placed.get("placed", placed) if isinstance(placed, dict) else placed
+    if layout == "clutter":
+        manifest, attempts = await _place_in_layers(do_command, placements, by_name, truth, moves,
+                                                    settle_s, cell)
+    else:
+        moves += [{"name": p.slot, "position_mm": p.world_mm, "yaw_deg": p.yaw_deg, "upright": True}
+                  for p in placements]
+        await do_command({"command": "place_props", "props": moves})
 
-    # 3. let physics settle, read where everything actually is, and re-place what did not
-    #    arrive (the first restock after boot has been seen to leave packages parked)
-    attempts = {p.slot: 1 for p in placements}
-    for attempt in range(3):
-        await asyncio.sleep(settle_s)
-        manifest = await _survey(do_command, placements, by_name, truth)
-        bad = [m["slot"] for m in manifest if not m["ok"]]
-        if not bad or attempt == 2:
-            break
-        redo = [{"name": p.slot, "position_mm": p.world_mm, "yaw_deg": p.yaw_deg, "upright": True}
-                for p in placements if p.slot in bad]
-        await do_command({"command": "place_props", "props": redo})
-        for n in bad:
-            attempts[n] += 1
+        # 3. let physics settle, read where everything actually is, and re-place what did
+        #    not arrive (the first restock after boot has been seen to leave packages parked)
+        attempts = {p.slot: 1 for p in placements}
+        for attempt in range(3):
+            await asyncio.sleep(settle_s)
+            manifest = await _survey(do_command, placements, by_name, truth)
+            bad = [m["slot"] for m in manifest if not m["ok"]]
+            if not bad or attempt == 2:
+                break
+            redo = [{"name": p.slot, "position_mm": p.world_mm, "yaw_deg": p.yaw_deg, "upright": True}
+                    for p in placements if p.slot in bad]
+            await do_command({"command": "place_props", "props": redo})
+            for n in bad:
+                attempts[n] += 1
     for m in manifest:
         m["attempts"] = attempts[m["slot"]]
         m["decals"] = dressing[m["slot"]]
-    result = {"restock_id": restock_id, "seed": seed, "count": len(placements),
+    result = {"restock_id": restock_id, "seed": seed, "count": len(placements), "layout": layout,
               "place_report": placed if not isinstance(placed, list) else
               {"n": len(placed), "sample": placed[:2]},
               "label_dir": str(out_dir), "packages": manifest,

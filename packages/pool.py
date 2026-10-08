@@ -82,6 +82,19 @@ SPEC = [
     ("carton_14", "large", "SM_CardBoxB_01", 0.55, 3.2),
     ("carton_15", "large", "SM_CardBoxC_01", 0.85, 3.5),
     ("carton_16", "large", "SM_CardBoxA_01", 0.58, 4.0),
+    # added for cluttered piles (training run 2): more sizes, more of the small ones
+    ("carton_17", "small", "SM_CardBoxD_04", 0.5, 0.3),
+    ("carton_18", "small", "SM_CardBoxB_01", 0.25, 0.3),
+    ("carton_19", "small", "SM_CardBoxC_01", 0.38, 0.5),
+    ("carton_20", "small", "SM_CardBoxA_01", 0.25, 0.4),
+    ("carton_21", "small", "SM_CardBoxD_04", 0.68, 0.6),
+    ("carton_22", "medium", "SM_CardBoxB_01", 0.36, 1.0),
+    ("carton_23", "medium", "SM_CardBoxC_01", 0.52, 1.2),
+    ("carton_24", "medium", "SM_CardBoxA_01", 0.34, 1.1),
+    ("carton_25", "medium", "SM_CardBoxD_04", 0.85, 0.9),
+    ("carton_26", "large", "SM_CardBoxC_01", 0.78, 2.6),
+    ("carton_27", "large", "SM_CardBoxB_01", 0.5, 2.9),
+    ("carton_28", "medium", "SM_CardBoxD_04", 1.05, 1.5),
 ]
 FLAT = [
     # name, kind, x, y, visual t, collider t, mass, colour
@@ -95,6 +108,16 @@ FLAT = [
     ("mailer_02", "mailer", 280.0, 380.0, 40.0, 40.0, 0.45, (0.93, 0.93, 0.93)),
     ("mailer_03", "mailer", 220.0, 300.0, 25.0, 25.0, 0.20, (0.74, 0.58, 0.38)),
     ("mailer_04", "mailer", 300.0, 400.0, 35.0, 35.0, 0.40, (0.20, 0.32, 0.55)),
+    ("envelope_07", "envelope", 241.0, 318.0, 4.0, 15.0, 0.07, (0.96, 0.95, 0.92)),
+    ("envelope_08", "envelope", 229.0, 324.0, 6.0, 15.0, 0.12, (0.82, 0.70, 0.50)),
+    ("envelope_09", "envelope", 165.0, 241.0, 3.0, 15.0, 0.05, (0.92, 0.88, 0.80)),
+    ("envelope_10", "envelope", 254.0, 356.0, 9.0, 15.0, 0.25, (0.78, 0.66, 0.46)),
+    ("envelope_11", "envelope", 190.0, 260.0, 4.0, 15.0, 0.06, (0.97, 0.97, 0.97)),
+    ("envelope_12", "envelope", 241.0, 318.0, 5.0, 15.0, 0.10, (0.70, 0.78, 0.86)),
+    ("mailer_05", "mailer", 250.0, 340.0, 30.0, 30.0, 0.30, (0.93, 0.93, 0.93)),
+    ("mailer_06", "mailer", 200.0, 280.0, 25.0, 25.0, 0.20, (0.74, 0.58, 0.38)),
+    ("mailer_07", "mailer", 320.0, 420.0, 40.0, 40.0, 0.50, (0.85, 0.20, 0.25)),
+    ("mailer_08", "mailer", 240.0, 320.0, 30.0, 30.0, 0.25, (0.20, 0.20, 0.22)),
 ]
 
 

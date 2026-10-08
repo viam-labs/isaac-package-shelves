@@ -11,7 +11,9 @@ Attributes:
                                  dirty, torn, taped and over-stickered, >1 harsher
 
 DoCommand:
-  {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"], "wear": 1.0}
+  {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"], "wear": 1.0,
+                   "layout": "tidy" | "clutter"}
+      clutter: any yaw, tilted / on a side, packed tight, stacked 2-3 high, flat mail heaped
       -> the manifest: per package its recipient (from its label), shelf, level, planned
          and settled pose. Ground truth for scoring a reader; never an input to one.
   {"command": "manifest"}   -> the last restock's manifest
@@ -90,10 +92,11 @@ class Stocker(Generic, EasyResource):
         except Exception:  # noqa: BLE001
             self.logger.exception("restock on start failed")
 
-    async def _restock(self, seed, count, shelves, wear=None):
+    async def _restock(self, seed, count, shelves, wear=None, layout="tidy"):
         async with self._lock:
             self._last = await stocker.restock(self._world.do_command, seed, count, shelves,
-                                               wear_scale=self._wear if wear is None else wear)
+                                               wear_scale=self._wear if wear is None else wear,
+                                               layout=layout)
             self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
                              self._last["count"], self._last["all_ok"])
             return self._last
@@ -106,7 +109,8 @@ class Stocker(Generic, EasyResource):
             return await self._restock(int(command.get("seed", 0)),
                                        int(command.get("count", self._count)),
                                        [str(s) for s in shelves] if shelves else None,
-                                       float(command.get("wear", self._wear)))
+                                       float(command.get("wear", self._wear)),
+                                       str(command.get("layout", "tidy")))
         if cmd == "manifest":
             return self._last or {"packages": []}
         if cmd == "obstacles":
