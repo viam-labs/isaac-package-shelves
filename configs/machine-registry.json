@@ -14,7 +14,7 @@
       "type": "registry",
       "name": "package-shelf",
       "module_id": "build-on-viam-remote:package-shelf",
-      "version": "0.1.0-rc2",
+      "version": "0.1.0-rc3",
       "env": {
         "PKGSHELF_DATA": "/opt/pkgshelf/data"
       },

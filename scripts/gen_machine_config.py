@@ -41,7 +41,7 @@ D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
 ENGINE_NS = "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
 # Registry versions the "registry" target pins (unlisted prereleases under build-on-viam-remote)
-REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc3", "package-shelf": "0.1.0-rc2"}
+REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc3", "package-shelf": "0.1.0-rc3"}
 VM_DATA = Path("/opt/pkgshelf/data")
 
 

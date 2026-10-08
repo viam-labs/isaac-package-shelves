@@ -511,8 +511,6 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
         m["attempts"] = attempts[m["slot"]]
         m["decals"] = dressing[m["slot"]]
     result = {"restock_id": restock_id, "seed": seed, "count": len(placements), "layout": layout,
-              "place_report": placed if not isinstance(placed, list) else
-              {"n": len(placed), "sample": placed[:2]},
               "label_dir": str(out_dir), "packages": manifest,
               "all_ok": all(m["ok"] for m in manifest)}
     (out_dir / "manifest.json").write_text(json.dumps(result, indent=1))
