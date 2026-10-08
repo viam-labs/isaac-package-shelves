@@ -18,6 +18,9 @@ from pathlib import Path
 SETS = {"packages": ("box", "envelope", "mailer"), "labels": ("shipping_label", "other_label")}
 
 
+MIN_NORM = 0.011
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("capture_dir")
@@ -35,6 +38,8 @@ def main():
                 if o["label"] not in classes:
                     continue
                 x0, y0, x1, y1 = o["bbox"]
+                if (x1 - x0) / W < MIN_NORM or (y1 - y0) / H < MIN_NORM:
+                    continue  # the data API rejects boxes under 0.01 of the image on a side
                 boxes.append({"annotation_label": o["label"],
                               "x_min_normalized": round(x0 / W, 5), "y_min_normalized": round(y0 / H, 5),
                               "x_max_normalized": round(x1 / W, 5), "y_max_normalized": round(y1 / H, 5)})

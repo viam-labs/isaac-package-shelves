@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from grpclib import Status
+from grpclib.exceptions import GRPCError
 from viam.app.viam_client import ViamClient
 from viam.rpc.dial import DialOptions, _dial_app
 
@@ -82,20 +84,48 @@ async def main():
                                        "boxes_done": boxes_done}) + "\n")
             progress.flush()
 
+        async def retry(fn, *args, **kw):
+            for attempt in range(6):
+                try:
+                    return await fn(*args, **kw)
+                except GRPCError as e:
+                    if e.status not in (Status.UNAVAILABLE, Status.DEADLINE_EXCEEDED, Status.INTERNAL) or attempt == 5:
+                        raise
+                    await asyncio.sleep(2 ** attempt)
+
+        async def existing_boxes(binary_data_id):
+            # an image whose boxes were cut off part way keeps the ones it got; don't add them twice
+            got = await retry(data.binary_data_by_ids, [binary_data_id])
+            return {(b.label, round(b.x_min_normalized, 4), round(b.y_min_normalized, 4))
+                    for d in got for b in d.metadata.annotations.bboxes}
+
+        failed = []
+
         async def one(entry):
+            try:
+                await one_inner(entry)
+            except Exception as e:  # noqa: BLE001 - keep going; a re-run picks it up
+                failed.append(entry["image_path"])
+                print(f"  FAILED {entry['image_path']}: {str(e)[:160]}", flush=True)
+
+        async def one_inner(entry):
             async with sem:
                 image_path = entry["image_path"]
                 binary_data_id = uploaded.get(image_path)
+                have = await existing_boxes(binary_data_id) if binary_data_id else set()
                 if binary_data_id is None:
                     now = datetime.now(timezone.utc)  # the upload API requires capture times
-                    binary_data_id = await data.binary_data_capture_upload(
+                    binary_data_id = await retry(data.binary_data_capture_upload,
                         binary_data=(src.parent / image_path).read_bytes(), part_id=args.part_id,
                         component_type="camera", component_name=args.component_name, method_name="GetImages",
                         file_extension=".jpg", tags=args.tags, dataset_ids=[dataset_id], mime_type="image/jpeg",
                         data_request_times=(now, now))
                     record(image_path, binary_data_id, False)
                 for box in entry["bounding_box_annotations"]:
-                    await data.add_bounding_box_to_image_by_id(
+                    if (box["annotation_label"], round(box["x_min_normalized"], 4),
+                            round(box["y_min_normalized"], 4)) in have:
+                        continue
+                    await retry(data.add_bounding_box_to_image_by_id,
                         binary_id=binary_data_id, label=box["annotation_label"],
                         x_min_normalized=box["x_min_normalized"], y_min_normalized=box["y_min_normalized"],
                         x_max_normalized=box["x_max_normalized"], y_max_normalized=box["y_max_normalized"])
@@ -108,6 +138,8 @@ async def main():
 
         await asyncio.gather(*(one(e) for e in todo))
         progress.close()
+        if failed:
+            print(f"{len(failed)} images failed; re-run to retry them", flush=True)
         print(f"done: {counts['images']} images, {counts['boxes']} boxes in {time.monotonic() - t0:.0f}s; "
               f"dataset id {dataset_id}", flush=True)
     finally:

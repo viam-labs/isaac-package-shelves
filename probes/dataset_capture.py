@@ -59,7 +59,7 @@ FIXED_CAMS = ["photo-hero", "photo-wide", "photo-front", "photo-side", "overview
 HOME = [0.0, -60.0, -60.0, 0.0, 120.0, 0.0]
 PACKAGE_CLASS = {"small": "box", "medium": "box", "large": "box", "envelope": "envelope",
                  "mailer": "mailer"}
-MIN_PX = 14          # smallest box side kept
+MIN_PX = 22          # smallest box side kept (the data API wants >= 0.01 of a 1920 px image)
 MAX_LABEL_ANGLE = 75  # deg between label normal and the view ray
 
 
