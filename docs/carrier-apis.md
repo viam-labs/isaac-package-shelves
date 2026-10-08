@@ -29,6 +29,9 @@ dimensions only on the label-created one (10 x 6 x 6 in); `specialHandlings` gav
 "Signature not required" / "Signature release on file", not a person. Raw replies in
 `.scratch/carriers/`.
 
+UPS: on hold (2026-10-08). The developer-account signup failed; not retried. UPS findings
+above come from the published spec only, not a sandbox call.
+
 ## What the APIs do add
 
 | | Weight | Dimensions | Service | Signature / handling flags | Destination |
