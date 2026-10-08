@@ -30,7 +30,7 @@ Read:
 
 | Command | Returns |
 |---|---|
-| `status` | `state` (idle / running / pausing / paused / stopping / error), sweep number, mode (once / continuous), current leaf + elapsed, current candidate, survey progress (viewpoint i/n), handle progress (candidate i/n), **next actions**, stats so far, last error, `tree_version`, `registry_version`, `event_seq` |
+| `status` | `state` (idle / running / pausing / paused / stopping / error), sweep number, current leaf + elapsed, current candidate, survey progress (viewpoint i/n), handle progress (candidate i/n), **next actions**, stats so far, last error, `tree_version`, `registry_version`, `event_seq` |
 | `tree` | nodes `{id, name, kind, status, children, note}`, tip id; `note` carries a cursor's i/n and item. Sent only when `tree_version` changed |
 | `events {since, limit}` | event log entries after `since`: leaf, ok, reason, seconds, candidate, evidence |
 | `packages {status?}` | registry entries: key, status, reason, recipient, tracking, place, first/last seen, notified at, escalations |
@@ -41,7 +41,7 @@ Control:
 
 | Command | Effect |
 |---|---|
-| `start {mode: once\|continuous, levels?, interval_s?}` | start sweeping |
+| `start {levels?}` | run one sweep (manual trigger only; no continuous mode for now) |
 | `pause` / `resume` | stop ticking once the running leaf finishes; the arm is never left mid-move by a pause |
 | `step` | while paused, run until the next leaf completes |
 | `stop` | terminate now: cancels the leaf, `arm.stop()`, cleanup on the next start |
@@ -66,7 +66,7 @@ for history across restarts and machines.
 One page, four regions; panels collapse on narrow screens.
 
 ```
-┌ header: machine · connection · state badge · [Sweep once] [Continuous] [Pause] [Step] [Stop] · Slack: live/dry-run ┐
+┌ header: machine · connection · state badge · [Sweep] [Pause] [Step] [Stop] · Slack: dry-run ┐
 ├─────────────── Now ────────────────┬──────────── Camera ──────────────┤
 │ running: LookAtLabel  2.1 s         │  [wrist-cam | mailroom-view |     │
 │ package: shelf-a L4 bay 3           │   overview-cam]  live stream      │
@@ -107,13 +107,13 @@ and is hidden when the machine has no `stocker`.
 |---|---|---|
 | W0 | `mailroom` service in the module: background sweeps, the API above, tests through DoCommand with the fakes | all control commands tested on the fake shelf, including stop mid-move and pause/step |
 | W1 | app, read-only: header, Now, tree, events, packages, wrist-cam stream | watching a live sweep, every panel updates |
-| W2 | controls + Slack dry-run toggle | sweep once / continuous / pause / step / stop from the app, on the live cell |
+| W2 | controls | sweep / pause / step / stop from the app, on the live cell |
 | W3 | `mailroom-view` overlays, package drawer with label crops and posts | |
 | W4 | Sweeps and Scoring tabs; 3D view of decks and candidates (Viam 3D scene, `viam-viz-helpers`) | |
 
-## Open questions
+## Decisions (Brandon, 2026-10-08)
 
-1. Who may control it: anyone with machine access (the default), or a separate read-only
-   app for viewers?
-2. Continuous mode cadence: a fixed interval, or only when the overview camera sees change?
-3. Default Slack mode in the app: dry-run until switched (proposed).
+1. Anyone with machine access may control it; one app, no read-only variant.
+2. Sweeps are triggered manually from the app (`start`); no continuous mode for now.
+3. Slack stays in **dry-run**: notices go to the event log and the app, not to Slack. The
+   `config {slack}` switch exists in the service but the app doesn't offer `live` yet.
