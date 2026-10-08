@@ -49,11 +49,11 @@ smoke)
 run)
     RUN=$2 V0=$3 V1=$4 SCENES=${5:-40} VIEWS=${6:-6}
     ssh_vm "cd $ROOT/isaac-package-shelf && mkdir -p $ROOT/data/datagen/$RUN && \
-        nohup bash -c 'for v in \$(seq $V0 $V1); do d=$ROOT/data/datagen/$RUN/v\$(printf %03d \$v); \
+        setsid nohup bash -c 'for v in \$(seq $V0 $V1); do d=$ROOT/data/datagen/$RUN/v\$(printf %03d \$v); \
           [ -f \$d/stats.json ] && continue; \
           $ENV $PY datagen/generate.py --variant \$v --scenes $SCENES --views $VIEWS --out \$d \
             > \$d.log 2>&1 || echo variant \$v failed >> $ROOT/data/datagen/$RUN/failed.txt; \
-        done; echo ALL DONE >> $ROOT/data/datagen/$RUN/done.txt' >/dev/null 2>&1 &
+        done; echo ALL DONE >> $ROOT/data/datagen/$RUN/done.txt' </dev/null >/dev/null 2>&1 &
         echo started" ;;
 tail)
     ssh_vm "cd $ROOT/data/datagen/$2 && ls -d v*/ 2>/dev/null | wc -l | sed 's/^/variants started: /'; \
