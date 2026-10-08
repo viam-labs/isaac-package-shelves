@@ -15,6 +15,24 @@ Two Viam object-detection models, trained on simulator ground truth:
 - Views: 5 fixed cameras, wrist close-ups.
 - Known gap: the Isaac carton textures have printed labels/barcodes baked in that are not
   annotated, so the label model sees some unlabelled label-like print.
+- Datasets: `package-shelf-packages-run1` and `package-shelf-labels-run1` (seeds 600+).
+  The earlier `-v1` datasets are superseded: their annotations had the two defects below.
+
+### Annotation defects found in the first capture (fixed in 1b428d8)
+
+Found by drawing the boxes over data-camera images and replaying each candidate's rays.
+
+1. Labels seen at a slant were dropped. An envelope collides as a 15 mm box over 4 mm of
+   drawn paper, so a ray to the label stops 11 mm / cos(angle) short of it, and the 20 mm
+   distance tolerance failed past about 57 deg. A label that passes the 75 deg facing test
+   now counts when its own package is the first thing the ray meets.
+2. Barely visible packages got full-size boxes. Two hits out of 15 sample points were
+   enough, and the box was the whole projected package, so a mailer showing only its edge
+   over a deck was boxed as a 540 x 110 px slab. Each facing face is now a 6 x 6 ray grid
+   (aimed at the collider), and the box is the drawn extent of the grid cells the rays reach.
+
+Each image's annotation now records its lens and every candidate's ray results, and each
+restock's manifest is saved, so a suspicious box can be replayed offline.
 
 ## Run 2: clutter (next, after run 1's capture)
 

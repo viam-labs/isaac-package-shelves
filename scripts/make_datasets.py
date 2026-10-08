@@ -29,7 +29,8 @@ def main():
     root = Path(a.capture_dir)
     out = {k: [] for k in SETS}
     counts = {k: Counter() for k in SETS}
-    for ann in sorted((root / "annotations").glob("*.json")):
+    # one capture dir, or a parent of many (the generator writes one per cell variant)
+    for ann in sorted(root.glob("**/annotations/*.json")):
         rec = json.loads(ann.read_text())
         W, H = rec["width"], rec["height"]
         for set_name, classes in SETS.items():
@@ -45,7 +46,8 @@ def main():
                               "x_max_normalized": round(x1 / W, 5), "y_max_normalized": round(y1 / H, 5)})
                 counts[set_name][o["label"]] += 1
             if boxes or a.keep_empty:
-                out[set_name].append({"image_path": f"images/{rec['id']}.jpg",
+                rel = ann.parent.parent.relative_to(root)
+                out[set_name].append({"image_path": str(rel / "images" / f"{rec['id']}.jpg"),
                                       "bounding_box_annotations": boxes})
     for set_name, rows in out.items():
         path = root / f"{set_name}.jsonl"

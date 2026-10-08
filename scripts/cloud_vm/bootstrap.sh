@@ -6,6 +6,7 @@
 #      skipped because the module config sets ISAAC_PYTHON)
 #   3. the cell repo's venv (viam-sdk, pillow, zxing-cpp, numpy, usd-core)
 #   4. viam-agent, once deploy.sh has put the machine's cloud config at /etc/viam.json
+#      (never on a dataset-generator VM: datagen/vm.sh does not install one)
 # Progress: /var/log/pkgshelf-bootstrap.log and /opt/pkgshelf/state/*
 set -uo pipefail
 exec >>/var/log/pkgshelf-bootstrap.log 2>&1
@@ -33,7 +34,7 @@ if [ ! -f "$STATE/isaac" ]; then
     "$ROOT/isaac-venv/bin/pip" install -q --upgrade pip
     "$ROOT/isaac-venv/bin/pip" install -q "isaacsim[all,extscache]==6.1.0.0" \
         --extra-index-url https://pypi.nvidia.com \
-        && "$ROOT/isaac-venv/bin/pip" install -q viam-sdk \
+        && "$ROOT/isaac-venv/bin/pip" install -q viam-sdk pillow zxing-cpp \
         && touch "$STATE/isaac"
 fi
 
