@@ -47,7 +47,10 @@ def call(method: str, **body) -> dict:
 @functools.cache
 def channel_id(name: str = CHANNEL) -> str:
     """The private channel's id: found if the bot is already in it, created otherwise. Either
-    way the SLACK_INVITE users are invited (already-members are fine)."""
+    way the SLACK_INVITE users are invited (already-members are fine). SLACK_CHANNEL_ID skips all
+    that: a channel made by hand that the bot was invited to needs only chat:write."""
+    if setting("SLACK_CHANNEL_ID"):
+        return setting("SLACK_CHANNEL_ID")
     cid, cursor = "", ""
     while not cid:
         page = call("conversations.list", types="private_channel", exclude_archived=True,
