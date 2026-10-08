@@ -40,7 +40,7 @@ FIELDS = {
               "weight": "packageDetails.weightAndDimensions.weight",
               "dimensions": "packageDetails.weightAndDimensions.dimensions",
               "service": "serviceDetail.description",
-              "special_handling": "packageDetails.specialHandlings",
+              "special_handling": "specialHandlings",
               "signed_by": "deliveryDetails.receivedByName"},
     "ups": {"recipient_name": "packageAddress[].name",
             "recipient_address": "packageAddress[].address",

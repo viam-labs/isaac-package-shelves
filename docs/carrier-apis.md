@@ -20,6 +20,15 @@ MaxiCode / FedEx PDF417 2D barcode, then a match against the directory.
 The one exception worth pursuing: UPS My Choice for Business (Inbound) makes the mailroom a
 party to every UPS package addressed to the site, unlocking name, street, and signature.
 
+## FedEx sandbox result (2026-10-08)
+
+Four scenario numbers, all HTTP 200. Recipient: `recipientInformation.contact` is present but
+empty (`{}`), and the address is city/state/country only (no street). Weight on every package;
+dimensions only on the label-created one (10 x 6 x 6 in); `specialHandlings` gave
+`ADULT_SIGNATURE_REQUIRED` on the in-transit one; `deliveryDetails.receivedByName` held
+"Signature not required" / "Signature release on file", not a person. Raw replies in
+`.scratch/carriers/`.
+
 ## What the APIs do add
 
 | | Weight | Dimensions | Service | Signature / handling flags | Destination |
