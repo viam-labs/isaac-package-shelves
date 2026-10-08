@@ -25,6 +25,9 @@ marked **[future]**.
 
 ---
 
+**Next round** (label reading, recipient lookup, Slack, picking): the behavior tree plan in
+`docs/behavior-tree.md`.
+
 ## Status (2026-10-07)
 
 Answers from Brandon: the AS1200 **is** the UFACTORY xArm vacuum gripper (manual in
