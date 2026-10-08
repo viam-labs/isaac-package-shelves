@@ -4,7 +4,7 @@
       "type": "registry",
       "name": "isaac-sim",
       "module_id": "build-on-viam-remote:isaac-sim",
-      "version": "0.1.0-rc2",
+      "version": "0.1.0-rc3",
       "env": {
         "ISAAC_SIM_VERSION": "5.0.0"
       },
@@ -14,7 +14,7 @@
       "type": "registry",
       "name": "package-shelf",
       "module_id": "build-on-viam-remote:package-shelf",
-      "version": "0.1.0-rc1",
+      "version": "0.1.0-rc2",
       "env": {
         "PKGSHELF_DATA": "/opt/pkgshelf/data"
       },
@@ -197,11 +197,131 @@
             ]
           },
           {
+            "name": "carton_17",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_17.usda",
+            "position": [
+              -3.7,
+              0.2,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_18",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_18.usda",
+            "position": [
+              -3.7,
+              0.85,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_19",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_19.usda",
+            "position": [
+              -4.25,
+              -2.4,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_20",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_20.usda",
+            "position": [
+              -4.25,
+              -1.75,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_21",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_21.usda",
+            "position": [
+              -4.25,
+              -1.1,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_22",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_22.usda",
+            "position": [
+              -4.25,
+              -0.45,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_23",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_23.usda",
+            "position": [
+              -4.25,
+              0.2,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_24",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_24.usda",
+            "position": [
+              -4.25,
+              0.85,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_25",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_25.usda",
+            "position": [
+              -4.8,
+              -2.4,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_26",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_26.usda",
+            "position": [
+              -4.8,
+              -1.75,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_27",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_27.usda",
+            "position": [
+              -4.8,
+              -1.1,
+              0.003
+            ]
+          },
+          {
+            "name": "carton_28",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/carton_28.usda",
+            "position": [
+              -4.8,
+              -0.45,
+              0.003
+            ]
+          },
+          {
             "name": "envelope_01",
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_01.usda",
             "position": [
-              -3.7,
+              -4.8,
               0.2,
               0.003
             ]
@@ -211,7 +331,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_02.usda",
             "position": [
-              -3.7,
+              -4.8,
               0.85,
               0.003
             ]
@@ -221,7 +341,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_03.usda",
             "position": [
-              -4.25,
+              -5.35,
               -2.4,
               0.003
             ]
@@ -231,7 +351,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_04.usda",
             "position": [
-              -4.25,
+              -5.35,
               -1.75,
               0.003
             ]
@@ -241,7 +361,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_05.usda",
             "position": [
-              -4.25,
+              -5.35,
               -1.1,
               0.003
             ]
@@ -251,7 +371,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_06.usda",
             "position": [
-              -4.25,
+              -5.35,
               -0.45,
               0.003
             ]
@@ -261,7 +381,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_01.usda",
             "position": [
-              -4.25,
+              -5.35,
               0.2,
               0.003
             ]
@@ -271,7 +391,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_02.usda",
             "position": [
-              -4.25,
+              -5.35,
               0.85,
               0.003
             ]
@@ -281,7 +401,7 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_03.usda",
             "position": [
-              -4.8,
+              -5.9,
               -2.4,
               0.003
             ]
@@ -291,8 +411,108 @@
             "type": "usd",
             "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_04.usda",
             "position": [
-              -4.8,
+              -5.9,
               -1.75,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_07",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_07.usda",
+            "position": [
+              -5.9,
+              -1.1,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_08",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_08.usda",
+            "position": [
+              -5.9,
+              -0.45,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_09",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_09.usda",
+            "position": [
+              -5.9,
+              0.2,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_10",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_10.usda",
+            "position": [
+              -5.9,
+              0.85,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_11",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_11.usda",
+            "position": [
+              -6.45,
+              -2.4,
+              0.003
+            ]
+          },
+          {
+            "name": "envelope_12",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/envelope_12.usda",
+            "position": [
+              -6.45,
+              -1.75,
+              0.003
+            ]
+          },
+          {
+            "name": "mailer_05",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_05.usda",
+            "position": [
+              -6.45,
+              -1.1,
+              0.003
+            ]
+          },
+          {
+            "name": "mailer_06",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_06.usda",
+            "position": [
+              -6.45,
+              -0.45,
+              0.003
+            ]
+          },
+          {
+            "name": "mailer_07",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_07.usda",
+            "position": [
+              -6.45,
+              0.2,
+              0.003
+            ]
+          },
+          {
+            "name": "mailer_08",
+            "type": "usd",
+            "usd_path": "/opt/pkgshelf/data/generated/packages/mailer_08.usda",
+            "position": [
+              -6.45,
+              0.85,
               0.003
             ]
           }
@@ -543,6 +763,132 @@
         "width": 1920,
         "height": 1080,
         "fov_deg": 62
+      }
+    },
+    {
+      "name": "data-a-low",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.35,
+          -0.75,
+          0.55
+        ],
+        "target": [
+          0.65,
+          -0.15,
+          0.35
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 62
+      }
+    },
+    {
+      "name": "data-a-mid",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.4,
+          0.75,
+          1.05
+        ],
+        "target": [
+          0.65,
+          0.15,
+          0.95
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 58
+      }
+    },
+    {
+      "name": "data-a-high",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.5,
+          0.15,
+          1.75
+        ],
+        "target": [
+          0.65,
+          0.045,
+          1.45
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 58
+      }
+    },
+    {
+      "name": "data-b-low",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.5,
+          1.0,
+          0.6
+        ],
+        "target": [
+          0.65,
+          1.175,
+          0.4
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 62
+      }
+    },
+    {
+      "name": "data-b-mid",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.6,
+          1.55,
+          1.1
+        ],
+        "target": [
+          0.65,
+          1.34,
+          0.9
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 58
+      }
+    },
+    {
+      "name": "data-b-high",
+      "api": "rdk:component:camera",
+      "model": "build-on-viam-remote:isaac-sim:camera",
+      "attributes": {
+        "world": "sim-world",
+        "position": [
+          -0.55,
+          1.15,
+          1.6
+        ],
+        "target": [
+          0.65,
+          1.22,
+          1.3
+        ],
+        "width": 1920,
+        "height": 1080,
+        "fov_deg": 58
       }
     },
     {
