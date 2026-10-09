@@ -157,7 +157,7 @@ class IsKnown(AsyncAction):
             return Outcome(False)
         self.ctx.seen_keys.add(e.key)
         self.ctx.stats["known"] += 1
-        return Outcome(True, evidence={"key": e.key})
+        return Outcome(True, evidence={"key": e.key, "level": c.level, "position_mm": c.position_mm})
 
 
 class LookAtLabel(AsyncAction):
@@ -202,7 +202,8 @@ class AlreadyNotified(AsyncAction):
         self.ctx.registry.seen_again(self.ctx.key, self.ctx.current)
         self.ctx.seen_keys.add(self.ctx.key)
         self.ctx.stats["already_notified"] += 1
-        return Outcome(True, evidence={"key": self.ctx.key})
+        c = self.ctx.current
+        return Outcome(True, evidence={"key": self.ctx.key, "level": c.level, "position_mm": c.position_mm})
 
 
 class Notify(AsyncAction):

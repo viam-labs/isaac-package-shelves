@@ -44,6 +44,7 @@ def main():
     levels = {int(x) for x in a.levels.split(",")}
     events = [json.loads(l) for l in Path(a.events).read_text().splitlines()]
     notes = [e for e in events if e["leaf"] == "Notify" and e["ok"]]
+    known = [e for e in events if e["leaf"] in ("IsKnown", "AlreadyNotified") and e["ok"]]
     escs = [e for e in events if e["leaf"] == "Escalate" and e["ok"]]
     m = asyncio.run(manifest())
     pk = [p for p in m["packages"] if p["shelf"] == a.shelf and int(p["level"]) in levels and p.get("ok", True)]
@@ -58,6 +59,9 @@ def main():
             tally["correct" if ok else "WRONG"] += 1
             tally["duplicate"] += len(got) > 1
             rows.append((p["slot"], lv, "correct" if ok else f"WRONG {who}"))
+        elif any(e["evidence"].get("level") == lv and "position_mm" in e["evidence"] and near(e) for e in known):
+            tally["already_notified"] += 1
+            rows.append((p["slot"], lv, "already notified (recognised)"))
         elif any(near(e) for e in escs):
             r = next(e for e in escs if near(e))["evidence"]["reason"]
             tally[f"escalated_{r}"] += 1
