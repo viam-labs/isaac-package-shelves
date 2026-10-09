@@ -60,6 +60,7 @@ BAY_MM = 300.0
 SETTLE_S = 0.4
 HFOV_DEG = 90.0             # D455 colour lens, used when the camera reports no intrinsics
 SYMBOLS = ("Code128", "PDF417", "MaxiCode")   # carrier barcodes; anything else is ignored
+MAILSTOP_HINT = re.compile(r"[A-Z]{2,4}-?\d?\s*/\s*\d{3}")
 TRACKING_RE = re.compile(r"^[A-Z]{1,3}\d{10,22}$|^1Z[0-9A-Z]{16}$|^\d{12,22}$")
 
 
@@ -328,8 +329,7 @@ class Reader:
                     if s.text not in r.symbols[s.format.name]:
                         r.symbols[s.format.name].append(s.text)
         r.tracking = next((t for ts in r.symbols.values() for t in ts if TRACKING_RE.match(t)), "")
-        res, _ = self.ocr(_np(img))
-        lines = [t for _, t, _ in sorted(res or [], key=lambda x: (x[0][0][1], x[0][0][0]))]
+        lines = self._lines(img)
         up = [l.upper() for l in lines]
         i = next((k for k, l in enumerate(up) if "SHIP TO" in l), None)
         if i is not None:
@@ -341,6 +341,30 @@ class Reader:
             cand = re.sub(r"[^A-Z0-9]", "", trk[3:])
             r.tracking = cand if TRACKING_RE.match(cand) else ""
         return r
+
+    def _lines(self, img) -> List[str]:
+        """OCR lines in reading order. Labels on top of flat mail lie at any angle and the
+        OCR only corrects 180 deg (and then returns the lines bottom-up), so try the four
+        quarter turns and keep the one whose layout reads right: SHIP TO found, and a
+        MAILSTOP line after it (else the most confident text)."""
+        best, best_score = [], -1.0
+        for k in range(4):
+            im = img.rotate(90 * k, expand=True) if k else img
+            res, _ = self.ocr(_np(im))
+            rows = sorted(res or [], key=lambda x: (x[0][0][1], x[0][0][0]))
+            lines = [t for _, t, _ in rows]
+            up = [l.upper() for l in lines]
+            score = sum(float(c) * len(t) for _, t, c in rows)
+            ship = next((i for i, l in enumerate(up) if "SHIP" in l and "TO" in l), None)
+            if ship is not None:
+                score += 1e6
+                if any("MAILSTOP" in l or MAILSTOP_HINT.search(l) for l in up[ship + 1:]):
+                    score += 1e6
+            if score > best_score:
+                best, best_score = lines, score
+            if score >= 2e6:
+                break
+        return best
 
     async def read(self, frame: Frame, c: Candidate) -> Reading:
         return await asyncio.to_thread(self._read, frame.image)

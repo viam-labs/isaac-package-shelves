@@ -58,3 +58,18 @@ def test_worn_label_never_names_the_wrong_person(reader, seed):
     r = reader._read(_photo(flat))
     m = recipient.resolve(r.ship_to, PEOPLE)
     assert m.person is None or m.person.id == d.recipient_id, (r.ship_to, m.reason)
+
+
+@pytest.mark.parametrize("seed,turn", [(0, 90), (1, 270), (2, 180)])
+def test_rotated_label(reader, seed, turn):
+    """Labels on top of flat mail lie at any angle."""
+    d = labels.draw_label_data(random.Random(seed), ROSTER, f"PKG-R-{seed}")
+    im = labels.render_label(d).convert("RGB").rotate(turn, expand=True)
+    w = 520 if turn == 180 else 360
+    from PIL import Image
+    im = im.resize((w, int(im.height * w / im.width)))
+    canvas = Image.new("RGB", (1280, 720) if turn == 180 else (1280, 900), (150, 120, 90))
+    canvas.paste(im.crop((0, 0, w, min(im.height, canvas.height - 20))), (380, 10))
+    r = reader._read(canvas)
+    m = recipient.resolve(r.ship_to, PEOPLE)
+    assert m.person and m.person.id == d.recipient_id, (r.ship_to, m.reason)

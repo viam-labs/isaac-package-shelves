@@ -5,13 +5,15 @@
 
 Each line: {"image_path": "images/<id>.jpg", "bounding_box_annotations": [...normalized...]},
 the shape scripts/upload_dataset.py reads. Images with no objects of a set are kept for
-that set only if --keep-empty (hard negatives).
+that set only if --keep-empty (hard negatives), or as a seeded sample with --empty-frac F
+(negatives up to F x the set's positive images; the generator's arm views are ~40% empty).
 
     .venv/bin/python scripts/make_datasets.py .scratch/dataset/v1
 """
 
 import argparse
 import json
+import random
 from collections import Counter
 from pathlib import Path
 
@@ -25,9 +27,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("capture_dir")
     ap.add_argument("--keep-empty", action="store_true")
+    ap.add_argument("--empty-frac", type=float, default=0.0)
     a = ap.parse_args()
     root = Path(a.capture_dir)
     out = {k: [] for k in SETS}
+    empty = {k: [] for k in SETS}
     counts = {k: Counter() for k in SETS}
     # one capture dir, or a parent of many (the generator writes one per cell variant)
     for ann in sorted(root.glob("**/annotations/*.json")):
@@ -45,10 +49,19 @@ def main():
                               "x_min_normalized": round(x0 / W, 5), "y_min_normalized": round(y0 / H, 5),
                               "x_max_normalized": round(x1 / W, 5), "y_max_normalized": round(y1 / H, 5)})
                 counts[set_name][o["label"]] += 1
+            rel = ann.parent.parent.relative_to(root)
+            row = {"image_path": str(rel / "images" / f"{rec['id']}.jpg"),
+                   "bounding_box_annotations": boxes}
             if boxes or a.keep_empty:
-                rel = ann.parent.parent.relative_to(root)
-                out[set_name].append({"image_path": str(rel / "images" / f"{rec['id']}.jpg"),
-                                      "bounding_box_annotations": boxes})
+                out[set_name].append(row)
+            else:
+                empty[set_name].append(row)
+    if a.empty_frac > 0:
+        rng = random.Random(0)
+        for set_name, rows in out.items():
+            n = min(len(empty[set_name]), int(a.empty_frac * len(rows)))
+            rows.extend(rng.sample(empty[set_name], n))
+            print(f"{set_name}: + {n} empty images (hard negatives)")
     for set_name, rows in out.items():
         path = root / f"{set_name}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))

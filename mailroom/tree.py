@@ -62,6 +62,7 @@ class Context:
     viewpoints: List[Viewpoint]
     config: Config = field(default_factory=Config)
     log_path: Optional[Path] = None
+    frame_dir: Optional[Path] = None             # close-view frames are saved here, if set
     on_event: Optional[object] = None            # callable(rec): the service's event log
     gate: Gate = field(default_factory=Gate)
     root: Optional[object] = None                # the built tree, while a sweep runs
@@ -168,6 +169,10 @@ class LookAtLabel(AsyncAction):
 class ReadLabel(AsyncAction):
     async def run(self) -> Outcome:
         frame = await self.ctx.camera.capture(None)
+        if self.ctx.frame_dir is not None and hasattr(frame.image, "save"):
+            self.ctx.frame_dir.mkdir(parents=True, exist_ok=True)
+            name = self.ctx.current.id.replace("/", "_") + f"_{int(time.time())}.jpg"
+            frame.image.save(self.ctx.frame_dir / name, quality=90)
         r = await self.ctx.reader.read(frame, self.ctx.current)
         self.ctx.reading = r
         ev = {"tracking": r.tracking, "ship_to": [l[:40] for l in r.ship_to[:4]],

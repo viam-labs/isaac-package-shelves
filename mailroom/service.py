@@ -138,7 +138,7 @@ class MailroomCore:
         ports = self.ports()
         self.ctx = Context(**ports, notifier=self.notifier, registry=self.registry,
                            people=self.people, viewpoints=list(vps), config=self.config,
-                           on_event=self.log.append)
+                           on_event=self.log.append, frame_dir=self.data / "frames")
         self.sweep_id += 1
         self.state, self.result, self.last_error = "running", "", ""
         self.task = asyncio.get_running_loop().create_task(self._run(self.ctx))
