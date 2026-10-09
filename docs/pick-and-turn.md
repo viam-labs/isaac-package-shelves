@@ -7,13 +7,13 @@ model (docs/vacuum.md) and tested with random package masses.
 
 ## The station
 
-`inspect-cam` (1920 x 1080, 50 deg, colour and depth) on a stand beside the table, looking
-+y at the presentation spot (250, -250, 1150) mm (configs/cell.json `extras.inspect`).
-Held with the cup axis +x, four wrist rolls show the package's four side faces to the
+`inspect-cam`, Isaac's D455 (1920 x 1080, 50 deg, colour and depth), on a 40 mm post clamped
+to the table's -y edge at (250, -285) mm, looking +y at the presentation spot (250, 150, 1150)
+mm over the table (configs/cell.json `extras.inspect`). Held with the cup axis +x, four wrist rolls show the package's four side faces to the
 camera; with the cup axis toward the camera (-y), its back. Every one of those poses is
 reachable there (measured). The face the cups hold is the one the survey saw, which has no
 label, so the five views cover every face but the gripped one. A lamp lights the spot;
-the stand is a planner obstacle and a fixed prop.
+the post and camera are one planner keep-out box, and fixed props.
 
 ## The tree
 
