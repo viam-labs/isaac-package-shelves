@@ -84,6 +84,7 @@ class MailroomCore:
         self.sweep_id = 0
         self.result = ""
         self.last_error = ""
+        self.ground_truth: List[str] = []   # set by the service: ground-truth mode parts
         self.lock = self.data / "sweep.lock"
         if self.lock.exists():
             self.last_error = f"restarted mid-sweep ({self.lock.read_text().strip()})"
@@ -121,7 +122,8 @@ class MailroomCore:
         finally:
             with (self.data / "sweeps.jsonl").open("a") as f:
                 f.write(json.dumps({"sweep": self.sweep_id, "start": t0, "end": time.time(),
-                                    "result": self.result, "stats": dict(ctx.stats)}) + "\n")
+                                    "result": self.result, "ground_truth": self.ground_truth,
+                                    "stats": dict(ctx.stats)}) + "\n")
             if self.lock.exists():
                 self.lock.unlink()
 
@@ -142,6 +144,9 @@ class MailroomCore:
         self.task = asyncio.get_running_loop().create_task(self._run(self.ctx))
         out = self._control("start", cmd, True)
         out["sweep_id"] = self.sweep_id
+        if self.ground_truth:
+            self.log.append({"t": time.time(), "leaf": "service", "ok": True, "reason": "ground_truth",
+                             "evidence": {"ground_truth": self.ground_truth}})
         return out
 
     async def stop(self, cmd: dict, why: str = "stopped") -> dict:
@@ -183,6 +188,7 @@ class MailroomCore:
     def poll(self, cmd: dict) -> dict:
         ctx = self.ctx
         out = {"state": self._status(), "sweep_id": self.sweep_id, "result": self.result,
+               "ground_truth": self.ground_truth,
                "last_error": self.last_error, "event_seq": self.log.seq,
                "registry_version": self.registry.version,
                "events": self.log.since(int(cmd.get("since", self.log.seq)))}

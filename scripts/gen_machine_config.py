@@ -40,6 +40,8 @@ ARM_PRIM = "/World/arm"
 D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
 ENGINE_NS = "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
+# mailroom ground-truth mode (opt-in, --mailroom-ground-truth perception[,reader]); empty = off
+MAILROOM_GROUND_TRUTH = []
 # Registry versions the "registry" target pins (unlisted prereleases under build-on-viam-remote)
 REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc3", "package-shelf": "0.1.0-rc3"}
 VM_DATA = Path("/opt/pkgshelf/data")
@@ -230,7 +232,8 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                             "count": 12}},
             # the behavior tree (mailroom/); depends on hardware only, never the stocker
             {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
-             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5]}},
+             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5],
+                            **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}},
         ],
     }
 
@@ -284,7 +287,10 @@ if __name__ == "__main__":
                          "uses the published modules and the paths their first_run builds")
     ap.add_argument("--isaac-version", default="6.1.0.0",
                     help="registry target: ISAAC_SIM_VERSION for the engine module")
+    ap.add_argument("--mailroom-ground-truth", default="",
+                    help="opt-in ground-truth mode for the mailroom service: perception[,reader]")
     a = ap.parse_args()
+    MAILROOM_GROUND_TRUTH = [x for x in a.mailroom_ground_truth.split(",") if x]
     cfg = retarget(build(spec.load(Path(a.cell)), a.mock), a.target)
     if a.target == "registry":
         cfg["modules"] = registry_modules(a.isaac_version)

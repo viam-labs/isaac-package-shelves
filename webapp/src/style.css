@@ -64,3 +64,4 @@ tr.fail td:nth-child(3) { color: var(--red); }
 .chip { border-radius: 99px; padding: 1px 8px; font-size: 12px; background: var(--chip); }
 .c-notified { color: var(--green); } .c-escalated { color: var(--amber); } .c-unreachable { color: var(--grey); } .c-picked_up { color: var(--muted); }
 .posts { list-style: none; padding: 0; margin: 0; } .posts li { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.badge.gt { background: var(--red); color: #fff; letter-spacing: .02em; }

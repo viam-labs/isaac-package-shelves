@@ -121,3 +121,11 @@ def test_service_dependencies_never_include_ground_truth():
     req, opt = required_deps({"labels_vision": "labels", "packages_vision": "packages"})
     assert not {"stocker", "sim-world"} & set(req + opt)
     assert Mailroom.MODEL.name == "mailroom"
+    req, _ = required_deps({"ground_truth": ["perception"]})
+    assert "stocker" in req                                   # only when asked for
+    import pytest
+    from mailroom.service_viam import ground_truth_parts
+    with pytest.raises(ValueError):
+        ground_truth_parts({"ground_truth": ["reader"]})
+    with pytest.raises(ValueError):
+        ground_truth_parts({"ground_truth": ["everything"]})

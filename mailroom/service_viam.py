@@ -6,9 +6,14 @@ Attributes (all optional):
   shelf                          the shelf to sweep (default shelf-a)
   levels                         default levels (default [3, 4, 5]); `start {levels}` overrides
   standoff_mm                    close-view distance for reading (default 150)
+  ground_truth                   GROUND-TRUTH MODE, opt-in: ["perception"] or
+                                 ["perception", "reader"] - candidates (and label text) from
+                                 the stocker's manifest instead of the models and OCR, to prove
+                                 the rest of the pipeline. Adds `stocker` as a dependency.
+  stocker                        the stocker service name, ground-truth mode only (default stocker)
 
-Its dependencies are only robot hardware and perception, never the sim's ground truth
-(tests/test_service.py). Shelf geometry comes from the frame system through the module's
+Without `ground_truth` its dependencies are only robot hardware and perception, never the
+sim's ground truth (tests/test_service.py). Shelf geometry comes from the frame system through the module's
 parent connection.
 """
 
@@ -40,8 +45,23 @@ from .tree import Config
 DEFAULTS = {"arm": "arm", "gripper": "gripper", "motion": "motion", "camera": io.CAM}
 
 
+GT_PARTS = ("perception", "reader")
+
+
+def ground_truth_parts(attrs: Dict[str, Any]) -> List[str]:
+    parts = [str(x) for x in (attrs.get("ground_truth") or [])]
+    bad = [x for x in parts if x not in GT_PARTS]
+    if bad:
+        raise ValueError(f"ground_truth: unknown {bad}; use {list(GT_PARTS)}")
+    if "reader" in parts and "perception" not in parts:
+        raise ValueError("ground_truth: 'reader' needs 'perception' too")
+    return parts
+
+
 def required_deps(attrs: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     req = [str(attrs.get(k, v)) for k, v in DEFAULTS.items()]
+    if ground_truth_parts(attrs):
+        req.append(str(attrs.get("stocker", "stocker")))
     opt = [str(attrs[k]) for k in ("labels_vision", "packages_vision") if attrs.get(k)]
     return req, opt
 
@@ -74,6 +94,9 @@ class Mailroom(Generic, EasyResource):
         self.deps = {"arm": g(Arm, "arm"), "gripper": g(Gripper, "gripper"),
                      "motion": g(Motion, "motion"), "camera": g(Camera, "camera"),
                      "labels": opt("labels_vision"), "packages": opt("packages_vision")}
+        self.gt = ground_truth_parts(a)
+        if self.gt:
+            self.deps["stocker"] = dependencies[Generic.get_resource_name(str(a.get("stocker", "stocker")))]
         self._decks = None
         if self.core is None:
             data = Path(os.environ.get("VIAM_MODULE_DATA", Path.home() / ".pkgshelf")) / "mailroom"
@@ -82,13 +105,19 @@ class Mailroom(Generic, EasyResource):
         elif self.core.task is not None and not self.core.task.done():
             # the running sweep holds the old clients: abort it (awaited off the sync path)
             asyncio.get_event_loop().create_task(self.core.stop({}, "reconfigured"))
+        self.core.ground_truth = list(self.gt)
 
     def _ports(self) -> Dict[str, Any]:
         d = self.deps
         mover = io.Mover(d["motion"], d["arm"])
-        return dict(mover=mover, camera=io.Camera(d["camera"], mover),
-                    perception=io.Perception(self._decks or [], d["labels"], d["packages"]),
-                    reader=io.Reader(), gripper=io.Gripper(d["gripper"]))
+        perception, reader = io.Perception(self._decks or [], d["labels"], d["packages"]), io.Reader()
+        if self.gt:      # GROUND-TRUTH MODE (opt-in): imported only here
+            from . import ground_truth as gt
+            perception = gt.GroundTruthPerception(gt.Manifest(d["stocker"]), self._decks or [])
+            if "reader" in self.gt:
+                reader = gt.GroundTruthReader(perception)
+        return dict(mover=mover, camera=io.Camera(d["camera"], mover), perception=perception,
+                    reader=reader, gripper=io.Gripper(d["gripper"]))
 
     async def _viewpoints(self, levels: Optional[List[int]]):
         if self._decks is None:

@@ -9,7 +9,9 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "mailroom"
-EXEMPT = {"fakes.py"}
+# fakes.py is the test world; ground_truth.py is the opt-in ground-truth mode (the service
+# imports it only when its `ground_truth` attribute asks: test_ground_truth_is_opt_in).
+EXEMPT = {"fakes.py", "ground_truth.py"}
 BANNED_MODULES = {"stocker", "pool", "spec", "labels", "build_stage", "viam_client", "dataset_capture"}
 BANNED_NAMES = {"package_world_state", "LABEL_ROOT", "GENERATED", "POOL_JSON", "load_pool"}
 BANNED_STRINGS = ("manifest", "obstacles", "prop_poses", "prim_poses", "raycast", "place_props",
@@ -17,6 +19,10 @@ BANNED_STRINGS = ("manifest", "obstacles", "prop_poses", "prim_poses", "raycast"
                   "stocker")
 # Allowed exceptions, each with its reason. Remove when the reason goes away.
 ALLOW = {
+    # the service names the stocker only to depend on it in opt-in ground-truth mode
+    # (required_deps adds it only when `ground_truth` is set: test_service.py)
+    ("service_viam.py", "stocker"),
+    ("service_viam.py", "manifest"),
 }
 
 
@@ -61,3 +67,16 @@ def test_lint_catches_leaks():
            "async def f(w):\n    return await w.do_command({'command': 'prop_poses'})\n")
     bad = " ".join(lint("x.py", src))
     assert "imports stocker" in bad and "package_world_state" in bad and "prop_poses" in bad
+
+
+def test_ground_truth_is_opt_in():
+    """Nothing in mailroom/ imports ground_truth at module level; the one import sits in
+    service_viam.py behind the flag."""
+    for path in _files():
+        tree = ast.parse(path.read_text())
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [a.name for a in node.names] + [getattr(node, "module", "") or ""]
+                assert not any("ground_truth" in n for n in names), f"{path.name}: top-level ground_truth import"
+    src = (ROOT / "service_viam.py").read_text()
+    assert src.count("import ground_truth") == 1 and "if self.gt:" in src

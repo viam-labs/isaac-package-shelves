@@ -106,6 +106,10 @@ function Header({ s, mr, conn }: { s: ReturnType<typeof usePoll>; mr: Mailroom |
         <span className={`badge st-${st}`}>{STATE_LABEL[st] ?? st}</span>
         <span className="muted">{conn}</span>
         <span className="pill">Slack: dry run</span>
+        {s.status?.ground_truth?.length > 0 && (
+          <span className="badge gt" title="Candidates come from the simulator's manifest, not the vision models">
+            GROUND TRUTH: {s.status.ground_truth.join(' + ')}
+          </span>)}
       </div>
       <div className="controls">
         {(['start', 'pause', 'resume', 'step', 'stop'] as const).map((c) => (
