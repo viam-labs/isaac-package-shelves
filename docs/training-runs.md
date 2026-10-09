@@ -61,6 +61,16 @@ eval set above.
   share is tight-box area / loose-box area; under 15 % is dropped, as is anything under
   24 x 16 px.
 - Still unannotated: print baked into the Isaac carton textures ("PARCEL POST", barcodes).
+- Result (2026-10-09 01:13 UTC): 60 variants, 14,400 images, 0 failures; ~1,950 images/h at
+  the end (packed variants run ~18 s per 6-view scene). 33 % of images have no objects (42 %
+  of arm views point at bare shelf); `make_datasets --empty-frac 0.1` keeps a seeded 10 % as
+  negatives. Nearly every carton was reported twice (two prims per slot, identical boxes;
+  the data API rejects the repeat): deduped in `make_datasets` and fixed in the generator.
+- Datasets: `package-shelf-packages-gen1` (`6ac840cca05fae0721ba3fe3`, 10,556 images: box
+  19,650, envelope 3,697, mailer 3,437) and `package-shelf-labels-gen1`
+  (`6ac8423e369d39c802336862`, 5,516 images: shipping_label 6,232, other_label 3,627).
+- Training (managed, object_detection, tflite, version `gen1`): `package-shelf-packages` job
+  `6ac84343411a64d3312ab5f3`, `package-shelf-labels` job `6ac84343f321652e0c18a3d3`.
 
 ## Clutter (now one axis of the generator)
 
