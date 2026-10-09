@@ -799,7 +799,13 @@ class Handler:
 
     # -- moves --------------------------------------------------------------------------
     def _ws(self, exclude: str = "", held: bool = False):
-        boxes = [b for b in self.mover.obstacles if b["label"] != exclude]
+        face = self.plan.get("face")
+
+        def mine(b):        # the package being picked, perceived twice (a label and a body)
+            if face is None:
+                return False
+            return all(abs(face[i] - b["center"][i]) <= b["dims"][i] / 2 + 30 for i in range(3))
+        boxes = [b for b in self.mover.obstacles if b["label"] != exclude and not mine(b)]
         ws = world_state(boxes)
         if not held:
             return ws
@@ -890,9 +896,14 @@ class Handler:
         ws = self._ws(exclude=f"pkg-{c.id}")
         at = lambda dist, dz=0.0: (face[0] + ax[0] * dist, face[1] + ax[1] * dist, face[2] + dz)  # noqa: E731
         self.plan["ax"] = ax
-        if not await self._move(at(-60), ax, roll, ws):
-            return Outcome(False, UNREACHABLE, {"step": "approach", "error": self.plan.get("last_error")})
-        if not await self._line(at(2), ax, roll, ws):
+        ws = self._ws(exclude=f"pkg-{c.id}")
+        # either way round: the wrist camera sits on one side of the gripper, and on a low
+        # face that side can be the deck's (live: "wrist-cam-body and shelf-a-level-3")
+        for r in (roll, (roll + 180) % 360):
+            if await self._move(at(-60), ax, r, ws) and await self._line(at(2), ax, r, ws):
+                roll = self.plan["roll"] = r
+                break
+        else:
             return Outcome(False, UNREACHABLE, {"step": "touch", "error": self.plan.get("last_error")})
         await self.gripper.grab()
         vac = await self._vacuum()
