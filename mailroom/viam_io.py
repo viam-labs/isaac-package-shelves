@@ -941,10 +941,18 @@ class Handler:
         sx, sy, sz = self.station.spot_mm
         off = self.station.offset_mm
         if view == "back":
-            p, o, th = (sx, sy + off, sz), (0.0, -1.0, 0.0), 90
+            # held toward the camera; the package can meet the arm's own forearm here, so a
+            # few nearby poses (the camera frames +-80 mm)
+            poses = [((sx + dx, sy + off, sz + dz), (0.0, -1.0, 0.0), th)
+                     for dx, dz, th in ((0, 0, 90), (60, 60, 90), (0, 0, 270), (-60, 60, 90), (60, -40, 270))]
         else:
-            p, o, th = (sx - off, sy, sz), (1.0, 0.0, 0.0), int(view.split("_")[1])
-        ok = await self._move(p, o, th, self._ws(exclude=self.plan.get("target", ""), held=True))
+            poses = [((sx - off, sy, sz), (1.0, 0.0, 0.0), int(view.split("_")[1]))]
+        ws = self._ws(exclude=self.plan.get("target", ""), held=True)
+        ok = False
+        for p, o, th in poses:
+            if await self._move(p, o, th, ws):
+                ok = True
+                break
         await asyncio.sleep(0.5)
         vac = await self._vacuum()
         if vac.get("phase") != "holding":

@@ -519,24 +519,45 @@
             ]
           },
           {
-            "name": "inspect_stand",
+            "name": "inspect_post",
             "type": "cube",
             "size": 1.0,
             "fixed": true,
             "position": [
               0.25,
-              -0.75,
-              0.575
+              -0.285,
+              0.94
             ],
             "scale": [
-              0.06,
-              0.06,
-              1.15
+              0.04,
+              0.04,
+              0.38
             ],
             "color": [
-              0.15,
-              0.15,
-              0.16
+              0.55,
+              0.56,
+              0.58
+            ]
+          },
+          {
+            "name": "inspect_clamp",
+            "type": "cube",
+            "size": 1.0,
+            "fixed": true,
+            "position": [
+              0.25,
+              -0.275,
+              0.756
+            ],
+            "scale": [
+              0.09,
+              0.07,
+              0.012
+            ],
+            "color": [
+              0.12,
+              0.12,
+              0.13
             ]
           }
         ],
@@ -561,8 +582,8 @@
               "intensity": 30000.0,
               "local_position": [
                 0.25,
-                -0.55,
-                1.4
+                -0.18,
+                1.38
               ]
             }
           ]
@@ -961,15 +982,18 @@
       "model": "build-on-viam-remote:isaac-sim:camera",
       "attributes": {
         "world": "sim-world",
-        "position": [
+        "parent_prim": "/World",
+        "body_usd": "/opt/pkgshelf/isaac-package-shelf/assets/mirror/Sensors/Intel/RealSense/rsd455.usd",
+        "body_camera": "RSD455/Camera_OmniVision_OV9782_Color",
+        "body_local_position": [
           0.25,
-          -0.72,
+          -0.285,
           1.15
         ],
-        "target": [
-          0.25,
-          -0.25,
-          1.15
+        "body_local_orientation_rpy_deg": [
+          0.0,
+          0.0,
+          90.0
         ],
         "width": 1920,
         "height": 1080,
@@ -978,7 +1002,7 @@
       }
     },
     {
-      "name": "inspect-stand",
+      "name": "inspect-post",
       "api": "rdk:component:generic",
       "model": "rdk:builtin:fake",
       "attributes": {},
@@ -986,15 +1010,15 @@
         "parent": "world",
         "translation": {
           "x": 250.0,
-          "y": -750.0,
-          "z": 575.0
+          "y": -285.0,
+          "z": 955.0
         },
         "geometry": {
           "type": "box",
-          "x": 60.0,
-          "y": 60.0,
-          "z": 1150.0,
-          "label": "inspect-stand"
+          "x": 70.0,
+          "y": 150.0,
+          "z": 430.0,
+          "label": "inspect-post"
         }
       }
     },
@@ -1494,17 +1518,17 @@
           "camera": "inspect-cam",
           "spot_mm": [
             250.0,
-            -250.0,
+            150.0,
             1150.0
           ],
           "camera_eye_mm": [
             250.0,
-            -720.0,
+            -285.0,
             1150.0
           ],
           "camera_target_mm": [
             250.0,
-            -250.0,
+            150.0,
             1150.0
           ]
         }

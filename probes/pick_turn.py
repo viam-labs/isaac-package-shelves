@@ -233,12 +233,13 @@ async def main():
         # present: cup axis +x at four rolls (four side faces), then toward the camera (back)
         sx, sy, sz = ins["spot_mm"]
         views = [((sx - 125, sy, sz), ax, th, f"side_{th}") for th in (90, 0, 270, 180)]
-        views.append(((sx, sy + 125, sz), (0.0, -1.0, 0.0), 90, "back"))
+        views += [((sx + dx, sy + 125, sz + dz), (0.0, -1.0, 0.0), th, "back")
+                  for dx, dz, th in ((0, 0, 90), (60, 60, 90), (0, 0, 270), (-60, 60, 90), (60, -40, 270))]
         found = None
         from mailroom.model import Frame
         ic = ins["camera"]
-        eye = tuple(v * 1000.0 for v in ic["position"])
-        look = tuple(ic["target"][i] - ic["position"][i] for i in range(3))
+        eye = tuple(v * 1000.0 for v in ic["mount_m"])
+        look = tuple(ic["target"][i] - ic["mount_m"][i] for i in range(3))
         icam_io = io.Camera(icam, None)
 
         async def inspect_frame():
@@ -253,9 +254,13 @@ async def main():
                 icam_io.fx = k.focal_x_px
             return Frame(image=img, viewpoint=None, camera_pose=((eye, look), icam_io.fx),
                          depth=io._depth(dep.data) if dep else None)
+        done = set()
         for pos, o, th, name in views:
+            if name in done:
+                continue
             if not await move(pos, o, th, name):
                 continue
+            done.add(name)
             await asyncio.sleep(0.6)
             vac = await grip.do_command({"command": "vacuum"})
             if vac.get("phase") != "holding":

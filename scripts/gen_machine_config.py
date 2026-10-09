@@ -105,14 +105,19 @@ def package_props() -> list:
 
 
 def inspect_props(cell: spec.Cell) -> list:
-    """The inspection camera's stand, as a fixed dark post (the frame system has it too)."""
+    """The inspection camera's post and its clamp on the table, as fixed dark parts (the
+    frame system has them as one keep-out box)."""
     ins = cell.extras.get("inspect")
     if not ins:
         return []
-    st = ins["stand_mm"]
-    return [{"name": "inspect_stand", "type": "cube", "size": 1.0, "fixed": True,
-             "position": [v / 1000.0 for v in st["center"]],
-             "scale": [v / 1000.0 for v in st["dims"]], "color": [0.15, 0.15, 0.16]}]
+    out = []
+    for name, key, colour in (("inspect_post", "post_mm", [0.55, 0.56, 0.58]),
+                              ("inspect_clamp", "clamp_mm", [0.12, 0.12, 0.13])):
+        b = ins[key]
+        out.append({"name": name, "type": "cube", "size": 1.0, "fixed": True,
+                    "position": [v / 1000.0 for v in b["center"]],
+                    "scale": [v / 1000.0 for v in b["dims"]], "color": colour})
+    return out
 
 
 def build(cell: spec.Cell, mock: bool) -> dict:
@@ -257,12 +262,17 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         ic = ins["camera"]
         components.append({
             "name": "inspect-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
-            "attributes": {"world": "sim-world", "position": ic["position"], "target": ic["target"],
+            "attributes": {"world": "sim-world", "parent_prim": "/World",
+                           # a real D455 body on the post (it looks down its own +x)
+                           "body_usd": str(D455_USD),
+                           "body_camera": "RSD455/Camera_OmniVision_OV9782_Color",
+                           "body_local_position": ic["mount_m"],
+                           "body_local_orientation_rpy_deg": ic["rpy_deg"],
                            "width": ic.get("width", 1920), "height": ic.get("height", 1080),
                            "fov_deg": ic.get("fov_deg", 50.0), "depth": bool(ic.get("depth", True))},
         })
-        st = ins["stand_mm"]
-        components.append(fake("inspect-stand", "world", st["center"], box_geometry(st["dims"], "inspect-stand")))
+        ko = ins["keepout_mm"]
+        components.append(fake("inspect-post", "world", ko["center"], box_geometry(ko["dims"], "inspect-post")))
     components += obstacle_components(cell)
     # the mailroom's annotated view (mailroom/service_viam.py): what it found and read, live
     components.append({"name": "mailroom-view", "api": "rdk:component:camera",
@@ -292,7 +302,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                             # front of the inspection camera
                             **({"inspect": {"camera": "inspect-cam",
                                             "spot_mm": cell.extras["inspect"]["spot_mm"],
-                                            "camera_eye_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["position"]],
+                                            "camera_eye_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["mount_m"]],
                                             "camera_target_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["target"]]}}
                                if cell.extras.get("inspect") else {}),
                             **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}},

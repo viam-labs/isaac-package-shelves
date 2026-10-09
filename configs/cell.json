@@ -207,21 +207,26 @@
     },
     "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
     "inspect": {
-      "_doc": "The inspection station: the arm holds a package by the face it picked (cup axis +x, the package beyond the cups) centred on spot_mm and rolls it through four turns in front of a fixed camera on a stand beside the table, which sees each side face; with the cup axis toward the camera (-y) it sees the back face. Reach measured: every roll of both is reachable at this spot. The stand is an obstacle to the planner.",
+      "_doc": "The inspection station, fixtured to the table: a D455 on a 40 mm post clamped to the table's -y edge looks +y at the presentation spot. The arm holds a package by the face it picked (cup axis +x, the package beyond the cups) centred on spot_mm and rolls it through four turns, showing each side face; with the cup axis toward the camera (-y), its back. Every roll of both is reachable at this spot (measured). The post and camera are a planner obstacle and props.",
       "spot_mm": [
         250.0,
-        -250.0,
+        150.0,
         1150.0
       ],
       "camera": {
-        "position": [
+        "mount_m": [
           0.25,
-          -0.72,
+          -0.285,
           1.15
+        ],
+        "rpy_deg": [
+          0.0,
+          0.0,
+          90.0
         ],
         "target": [
           0.25,
-          -0.25,
+          0.15,
           1.15
         ],
         "fov_deg": 50,
@@ -229,23 +234,47 @@
         "height": 1080,
         "depth": true
       },
-      "stand_mm": {
+      "post_mm": {
         "center": [
           250.0,
-          -750.0,
-          575.0
+          -285.0,
+          940.0
         ],
         "dims": [
-          60.0,
-          60.0,
-          1150.0
+          40.0,
+          40.0,
+          380.0
+        ]
+      },
+      "clamp_mm": {
+        "center": [
+          250.0,
+          -275.0,
+          756.0
+        ],
+        "dims": [
+          90.0,
+          70.0,
+          12.0
+        ]
+      },
+      "keepout_mm": {
+        "center": [
+          250.0,
+          -285.0,
+          955.0
+        ],
+        "dims": [
+          70.0,
+          150.0,
+          430.0
         ]
       },
       "lamp": {
         "position": [
           0.25,
-          -0.55,
-          1.4
+          -0.18,
+          1.38
         ],
         "intensity": 30000.0
       }
