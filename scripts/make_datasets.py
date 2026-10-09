@@ -38,13 +38,17 @@ def main():
         rec = json.loads(ann.read_text())
         W, H = rec["width"], rec["height"]
         for set_name, classes in SETS.items():
-            boxes = []
+            boxes, seen = [], set()
             for o in rec["objects"]:
                 if o["label"] not in classes:
                     continue
                 x0, y0, x1, y1 = o["bbox"]
                 if (x1 - x0) / W < MIN_NORM or (y1 - y0) / H < MIN_NORM:
                     continue  # the data API rejects boxes under 0.01 of the image on a side
+                key = (o["label"], round(x0), round(y0), round(x1), round(y1))
+                if key in seen:
+                    continue  # the generator can report one object twice; the API rejects repeats
+                seen.add(key)
                 boxes.append({"annotation_label": o["label"],
                               "x_min_normalized": round(x0 / W, 5), "y_min_normalized": round(y0 / H, 5),
                               "x_max_normalized": round(x1 / W, 5), "y_max_normalized": round(y1 / H, 5)})

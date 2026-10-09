@@ -377,7 +377,7 @@ def boxes_from(raw, loose):
     data, info = raw["data"], raw["info"]
     id2 = {int(k): v for k, v in info["idToLabels"].items()}
     paths = info.get("primPaths") or []
-    objs = []
+    objs, seen = [], {}
     for i, row in enumerate(data):
         # labels merge down the hierarchy ("mailer,shipping_label"): the most specific wins
         names = [c.strip() for c in str(id2.get(int(row["semanticId"]), {}).get("class", "")).split(",")]
@@ -401,6 +401,16 @@ def boxes_from(raw, loose):
             o["classes"] = names
         if "Decals" in parts:
             o["decal"] = parts[parts.index("Decals") + 1]
+        # A package can carry its class on more than one prim (the slot and its mesh), which
+        # gen1 reported as two identical boxes: one object per (class, slot, decal).
+        key = (cls, o["slot"], o.get("decal", ""))
+        if o["slot"] and key in seen:
+            prev = seen[key]
+            prev["bbox"] = [min(prev["bbox"][0], o["bbox"][0]), min(prev["bbox"][1], o["bbox"][1]),
+                            max(prev["bbox"][2], o["bbox"][2]), max(prev["bbox"][3], o["bbox"][3])]
+            prev["occlusion"] = min(prev["occlusion"], o["occlusion"])
+            continue
+        seen[key] = o
         objs.append(o)
     return objs
 
