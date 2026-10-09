@@ -71,6 +71,20 @@ eval set above.
   (`6ac8423e369d39c802336862`, 5,516 images: shipping_label 6,232, other_label 3,627).
 - Training (managed, object_detection, tflite, version `gen1`): `package-shelf-packages` job
   `6ac84343411a64d3312ab5f3`, `package-shelf-labels` job `6ac84343f321652e0c18a3d3`.
+- Both finished 2026-10-09 (labels 03:33 UTC, packages 05:18 UTC). Scored on the 47 run 1 eval
+  images (`scripts/eval_detector.py`, IoU 0.5; real machine cameras, never trained on):
+
+  | Class | n | AP50 | P / R @ 0.3 | P / R @ 0.5 |
+  |---|---|---|---|---|
+  | box | 70 | 0.91 | 0.81 / 0.96 | 0.88 / 0.93 |
+  | envelope | 12 | 0.64 | 0.30 / 0.83 | 0.44 / 0.67 |
+  | mailer | 17 | 0.37 | 0.47 / 0.47 | 0.80 / 0.24 |
+  | shipping_label | 73 | 0.89 | 0.97 / 0.82 | 0.97 / 0.77 |
+  | other_label | 71 | 0.47 | 0.88 / 0.31 | 0.95 / 0.28 |
+
+  The mailroom needs shipping_label most, and it holds up. Mailers and envelopes are weak (few
+  eval examples, and mailers are confused with boxes); other_label recall is low, which only
+  matters for keeping OCR off stickers.
 
 ## Clutter (now one axis of the generator)
 
