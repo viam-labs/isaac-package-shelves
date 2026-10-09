@@ -42,6 +42,10 @@ ENGINE_NS = "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
 # mailroom ground-truth mode (opt-in, --mailroom-ground-truth perception[,reader]); empty = off
 MAILROOM_GROUND_TRUTH = []
+# the gen1 detectors (docs/training-runs.md), served by tflite_cpu + mlmodel vision; None = off
+VISION_VERSION = "gen1"
+ORG_ID = "cc9e8c93-0789-4621-97f2-956b3a448621"
+WRIST_LAMP_INTENSITY = 15000.0   # the wrist's own light: a shelf bay under the deck above is dark
 # Registry versions the "registry" target pins (unlisted prereleases under build-on-viam-remote)
 REGISTRY_VERSIONS = {"isaac-sim": "0.1.0-rc3", "package-shelf": "0.1.0-rc3"}
 VM_DATA = Path("/opt/pkgshelf/data")
@@ -130,6 +134,12 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 # The package pool, all parked on the floor behind the station at boot; the
                 # stocker relabels and places them (packages/stocker.py).
                 "props": package_props(),
+                # an inspection light beside the wrist camera, riding link6 with it
+                **({"lighting": {"lamps": [{
+                    "name": "wrist-lamp", "kind": "sphere", "intensity": WRIST_LAMP_INTENSITY,
+                    "radius_m": 0.015, "parent_prim": f"{ARM_PRIM}/link6",
+                    "local_position": [isaac_mount_m[0], isaac_mount_m[1], isaac_mount_m[2] - 0.03]}]}}
+                   if WRIST_LAMP_INTENSITY else {}),
             },
         },
         {
@@ -192,6 +202,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 # z rolls it so the image is upright with the tool level at theta 0
                 "body_local_orientation_rpy_deg": [0.0, -90.0, 180.0],
                 "width": 1280, "height": 720,
+                "depth": True,       # the D455 is a depth camera: labels are placed from it
             },
             # Measured from the stage, not assumed: probes/camera_frame.py writes it.
             "frame": {"parent": "arm", **cam.get("viam_frame", {"translation": vec(mount_mm)})},
@@ -226,7 +237,8 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             # point it at the repo's assets (the stage and pool are built there)
             {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh"),
              "env": {"PKGSHELF_DATA": str(REPO / "assets")}},
-        ],
+        ] + ([{"type": "registry", "name": "tflite_cpu", "module_id": "viam:tflite_cpu", "version": "latest"}]
+             if VISION_VERSION else []),
         "components": components,
         "services": [
             {"name": "motion", "api": "rdk:service:motion", "model": "rdk:builtin:builtin"},
@@ -236,9 +248,28 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             # the behavior tree (mailroom/); depends on hardware only, never the stocker
             {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
              "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5],
+                            **({"labels_vision": "labels-vision", "packages_vision": "packages-vision"}
+                               if VISION_VERSION else {}),
                             **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}},
-        ],
+        ] + vision_services(),
+        **({"packages": [{"name": f"package-shelf-{m}", "package": f"{ORG_ID}/package-shelf-{m}",
+                          "type": "ml_model", "version": VISION_VERSION} for m in ("labels", "packages")]}
+           if VISION_VERSION else {}),
     }
+
+
+def vision_services() -> list:
+    """labels-vision (shipping_label, other_label) and packages-vision (box, envelope,
+    mailer): the trained tflite models on the CPU, as detectors."""
+    out = []
+    for m in ("labels", "packages") if VISION_VERSION else ():
+        pkg = f"${{packages.ml_model.package-shelf-{m}}}"
+        out += [{"name": f"{m}-model", "api": "rdk:service:mlmodel", "model": "viam:mlmodel-tflite:tflite_cpu",
+                 "attributes": {"model_path": f"{pkg}/package-shelf-{m}.tflite",
+                                "label_path": f"{pkg}/labels.txt", "num_threads": 4}},
+                {"name": f"{m}-vision", "api": "rdk:service:vision", "model": "rdk:builtin:mlmodel",
+                 "attributes": {"mlmodel_name": f"{m}-model"}, "depends_on": [f"{m}-model"]}]
+    return out
 
 
 def registry_modules(isaac_version: str) -> list:
@@ -292,10 +323,14 @@ if __name__ == "__main__":
                     help="registry target: ISAAC_SIM_VERSION for the engine module")
     ap.add_argument("--mailroom-ground-truth", default="",
                     help="opt-in ground-truth mode for the mailroom service: perception[,reader]")
+    ap.add_argument("--no-vision", action="store_true",
+                    help="leave out the trained detectors (the mailroom falls back to its placeholder)")
     a = ap.parse_args()
     MAILROOM_GROUND_TRUTH = [x for x in a.mailroom_ground_truth.split(",") if x]
+    if a.no_vision:
+        VISION_VERSION = None
     cfg = retarget(build(spec.load(Path(a.cell)), a.mock), a.target)
     if a.target == "registry":
-        cfg["modules"] = registry_modules(a.isaac_version)
+        cfg["modules"] = registry_modules(a.isaac_version) + [m for m in cfg["modules"] if m["type"] == "registry"]
     Path(a.out).write_text(json.dumps(cfg, indent=2) + "\n")
     print(f"wrote {a.out}: {len(cfg['components'])} components")

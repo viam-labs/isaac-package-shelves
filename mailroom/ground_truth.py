@@ -49,6 +49,34 @@ def label_of(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "corners": corners}
 
 
+def _covered(frame: Frame, point, clear_mm: float = 25.0) -> bool:
+    """Whether the depth at `point`'s pixel stops short of it: the label is under something.
+    The manifest knows where each label is, not what lies on it; the camera does."""
+    if frame.depth is None or frame.camera_pose is None or frame.camera_pose[0] is None:
+        return False
+    from . import geometry as geo
+    try:
+        px = geo.project(frame, point)
+    except ValueError:
+        return False
+    if px is None:
+        return False
+    dep = frame.depth
+    sx, sy = dep.shape[1] / frame.image.width, dep.shape[0] / frame.image.height
+    u, v = int(px[0] * sx), int(px[1] * sy)
+    if not (2 <= u < dep.shape[1] - 2 and 2 <= v < dep.shape[0] - 2):
+        return False
+    import numpy as np
+    win = dep[v - 2:v + 3, u - 2:u + 3].astype(float)
+    win = win[win > 0]
+    if not len(win):
+        return False
+    (eye, look), _ = frame.camera_pose
+    f = geo.unit(look)
+    z = float((np.asarray(point, float) - np.asarray(eye, float)) @ f)
+    return float(np.median(win)) < z - clear_mm
+
+
 class Manifest:
     def __init__(self, stocker):
         self.stocker = stocker
@@ -81,6 +109,8 @@ class GroundTruthPerception:
                 n = lab["normal"]
                 facing = -sum(n[i] * look[i] for i in range(3))
                 pos, visible, size = lab["centre"], facing >= MIN_FACING, lab["size"]
+                if visible and _covered(frame, lab["centre"]):
+                    visible = False          # something lies on it (a stacked envelope)
             else:
                 pos, visible, n, size = list(p["settled_mm"]), False, [-1.0, 0.0, 0.0], p["dims_mm"][:2]
             box = None

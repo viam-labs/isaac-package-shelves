@@ -39,7 +39,8 @@ from PIL import Image  # noqa: E402
 from viam.components.camera import Camera as ViamCamera  # noqa: E402
 from viam.components.gripper import Gripper as ViamGripper  # noqa: E402
 from viam.components.arm import Arm  # noqa: E402
-from viam.media.utils.pil import viam_to_pil_image  # noqa: E402
+from viam.media.utils.pil import pil_to_viam_image, viam_to_pil_image  # noqa: E402
+from viam.media.video import CameraMimeType  # noqa: E402
 from viam.proto.common import (Geometry, GeometriesInFrame, Pose, PoseInFrame,  # noqa: E402
                                RectangularPrism, Vector3, WorldState)
 from viam.robot.client import RobotClient  # noqa: E402
@@ -47,6 +48,7 @@ from viam.rpc.dial import DialOptions  # noqa: E402
 from viam.services.motion import MotionClient  # noqa: E402
 from viam.services.vision import VisionClient  # noqa: E402
 
+from . import geometry as geo  # noqa: E402
 from .fingerprint import dhash  # noqa: E402
 from .model import UNREACHABLE, Candidate, Frame, Outcome, Reading, Viewpoint  # noqa: E402
 
@@ -54,7 +56,8 @@ CAM = "wrist-cam"
 CAM_THETA = -90.0           # measured (label_read.py): keeps the wrist image upright
 SURVEY_STANDOFF_MM = 300.0  # G3: scan poses at 250-350 mm
 LOOK_ABOVE_DECK_MM = 330.0     # eye height above the deck: over the packages, looking down
-LOOK_DOWN = 0.6                # look vector (1, 0, -0.6): ~31 deg down, sees top labels too
+AIM_DEPTH_MM = 200.0           # survey views aim this far into the bay...
+AIM_ABOVE_MM = 60.0            # ...this high over its deck (~30 deg down from a full-height eye)
 MAX_EYE_Z_MM = 1500.0          # above this the planner can't place the wrist camera (live: 1640 failed)
 LABEL_SETBACK_MM = 45.0     # labels are 20-70 mm behind the shelf front
 BAY_MM = 300.0
@@ -125,6 +128,11 @@ async def decks(robot: RobotClient, shelf: str) -> List[Deck]:
 
 
 def viewpoints(dks: List[Deck], levels=None, spacing_mm: float = 450.0) -> List[Viewpoint]:
+    """Survey views: SURVEY_STANDOFF_MM in front of the shelf and LOOK_ABOVE_DECK_MM over the
+    deck (at most MAX_EYE_Z_MM), aimed at a point AIM_DEPTH_MM into the bay and AIM_ABOVE_MM
+    over its deck. Aiming, not a fixed tilt: the top level's eye is capped low, and tilted
+    the same 31 deg down it looked at the level below with its own packages cut off at the
+    top of the frame (live, gen1 pilot)."""
     out = []
     for d in dks:
         if levels and d.level not in levels:
@@ -132,10 +140,14 @@ def viewpoints(dks: List[Deck], levels=None, spacing_mm: float = 450.0) -> List[
         n = max(1, math.ceil((d.y_max - d.y_min) / spacing_mm))
         for i in range(n):
             y = d.y_min + (i + 0.5) * (d.y_max - d.y_min) / n
-            out.append(Viewpoint(d.shelf, d.level, (d.front_x - SURVEY_STANDOFF_MM, y,
-                                                    min(d.top_z + LOOK_ABOVE_DECK_MM, MAX_EYE_Z_MM)),
-                                 _unit((1.0, 0.0, -LOOK_DOWN))))
+            eye = (d.front_x - SURVEY_STANDOFF_MM, y, min(d.top_z + LOOK_ABOVE_DECK_MM, MAX_EYE_Z_MM))
+            target = (d.front_x + AIM_DEPTH_MM, y, d.top_z + AIM_ABOVE_MM)
+            out.append(Viewpoint(d.shelf, d.level, eye, _aim(eye, target), target))
     return out
+
+
+def _aim(eye, target):
+    return _unit([target[i] - eye[i] for i in range(3)])
 
 
 # --- ports -----------------------------------------------------------------------------------
@@ -195,17 +207,9 @@ def world_state(boxes: List[dict]) -> Optional[WorldState]:
 
 
 def project(frame: Frame, point) -> Optional[Tuple[float, float]]:
-    """World point (mm) to pixel in `frame`, with the same camera model as the ray casting
-    in Perception (level camera, square pixels). None when behind the camera."""
-    (eye, look), fx = frame.camera_pose
-    right = _unit(_cross(look, (0.0, 0.0, 1.0)))
-    down = _cross(look, right)
-    d = [point[i] - eye[i] for i in range(3)]
-    z = sum(d[i] * look[i] for i in range(3))
-    if z <= 1e-3:
-        return None
-    return (frame.image.width / 2 + fx * sum(d[i] * right[i] for i in range(3)) / z,
-            frame.image.height / 2 + fx * sum(d[i] * down[i] for i in range(3)) / z)
+    """World point (mm) to pixel in `frame` (geometry.py's camera model). None when behind
+    the camera."""
+    return geo.project(frame, point)
 
 
 def project_box(frame: Frame, corners) -> Optional[List[float]]:
@@ -249,7 +253,8 @@ class Mover:
         x, y, z = vp.eye_mm
         last = None
         for dz, dy in ((0, 0), (-100, 0), (0, -0.4 * y), (-100, -0.4 * y), (-180, -0.6 * y)):
-            out = await self._look((x, y + dy, z + dz), vp.look)
+            eye = (x, y + dy, z + dz)
+            out = await self._look(eye, _aim(eye, vp.target_mm) if vp.target_mm else vp.look)
             if out.ok:
                 if dz or dy:
                     out.evidence = {"moved_mm": [0, round(dy), dz]}
@@ -258,24 +263,30 @@ class Mover:
         return last
 
     def label_views(self, c: Candidate, standoff_mm: float):
-        """Close views of a label, best first: square on, then tipped toward the arm (a
-        label on top of flat mail deep in a bay can't be seen from straight above: the
-        wrist can't get there), then further out. Live: square-on views of top labels
-        gave 'zero IK solutions' and 'pose too far'."""
+        """Close views of a label, best first. A view is tipped from the label's normal
+        toward the arm (a label on top of flat mail deep in a bay can't be seen from
+        straight above: the wrist can't get there, and a level camera has no roll looking
+        straight down). Ranked by how many pixels a millimetre of label gets, cos(view
+        angle) / distance, so a nearer, squarer view comes first; views more than 55 deg
+        off the normal come last (the clutter run read nothing at 65). Live: square-on views
+        of top labels gave 'zero IK solutions' and 'pose too far'."""
         n = _unit(c.label_normal)
         out = (-1.0, 0.0, 0.0)                       # toward the arm (shelves face -x)
-        seen = []
+        views, seen = [], set()
         for d in (standoff_mm, 220.0, 300.0):
-            for tip in (0.0, 35.0, 50.0, 65.0):
+            for tip in (0.0, 20.0, 35.0, 50.0, 65.0):
                 t = math.radians(tip)
                 v = _unit([n[i] * math.cos(t) + out[i] * math.sin(t) for i in range(3)])
-                if sum(v[i] * n[i] for i in range(3)) < 0.3:   # too grazing to read
+                cos_v = sum(v[i] * n[i] for i in range(3))
+                if cos_v < 0.3 or abs(v[2]) > 0.98:  # too grazing to read / no level roll
                     continue
                 key = (round(d), tuple(round(x, 2) for x in v))
                 if key in seen:
                     continue
-                seen.append(key)
-                yield d, tip, [c.position_mm[i] + v[i] * d for i in range(3)], [-x for x in v]
+                seen.add(key)
+                views.append((math.degrees(math.acos(min(1.0, cos_v))) > 56.0, -cos_v / d, d, tip, v))
+        for _, _, d, tip, v in sorted(views):
+            yield d, tip, [c.position_mm[i] + v[i] * d for i in range(3)], [-x for x in v]
 
     async def look_at_label(self, c: Candidate, standoff_mm: float) -> Outcome:
         tried, last = 0, None
@@ -291,6 +302,18 @@ class Mover:
         await self.arm.stop()
 
 
+def _viam(img):
+    """A PIL image as the ViamImage a vision service takes."""
+    return pil_to_viam_image(img, CameraMimeType.JPEG)
+
+
+def _depth(data: bytes):
+    """Viam raw depth (b"DEPTHMAP", uint64 BE width and height, uint16 BE mm) to (H, W) uint16."""
+    import numpy as np
+    w, h = int.from_bytes(data[8:16], "big"), int.from_bytes(data[16:24], "big")
+    return np.frombuffer(data, dtype=">u2", count=w * h, offset=24).reshape(h, w).astype(np.uint16)
+
+
 class Camera:
     def __init__(self, cam, mover: Mover):
         self.cam, self.mover = cam, mover
@@ -298,7 +321,10 @@ class Camera:
 
     async def capture(self, vp: Optional[Viewpoint]) -> Frame:
         imgs, _ = await self.cam.get_images()
-        img = viam_to_pil_image(imgs[0]).convert("RGB")
+        colour = next((i for i in imgs if i.mime_type != CameraMimeType.VIAM_RAW_DEPTH), imgs[0])
+        img = viam_to_pil_image(colour).convert("RGB")
+        dep = next((i for i in imgs if i.mime_type == CameraMimeType.VIAM_RAW_DEPTH), None)
+        depth = _depth(dep.data) if dep is not None else None
         if self.fx is None:
             try:
                 k = (await self.cam.get_properties()).intrinsic_parameters
@@ -306,33 +332,32 @@ class Camera:
             except Exception:  # noqa: BLE001
                 self.fx = None
             self.fx = self.fx or (img.width / 2) / math.tan(math.radians(HFOV_DEG / 2))
-        return Frame(image=img, viewpoint=vp, camera_pose=(self.mover.pose, self.fx))
+        return Frame(image=img, viewpoint=vp, camera_pose=(self.mover.pose, self.fx), depth=depth)
 
 
 class Perception:
     """Packages and labels in a survey frame, placed on the shelf.
 
-    With vision services (`labels`, and optionally `packages`): label boxes, paired with the
-    package box they sit in. Without them (until the models are trained), a PLACEHOLDER:
-    barcode symbol positions stand in for label boxes, their contents discarded, and
-    packages without a visible label are not found at all.
+    With vision services (`labels`, and optionally `packages`): shipping-label boxes, each
+    placed by the depth inside it (a plane fit gives its centre, facing and size, so a label
+    on top of flat mail is known to face up), and packages with no shipping label inside
+    them, reported as label not visible. Without depth, labels are put on the shelf-front
+    plane (LABEL_SETBACK_MM), facing out. Without a labels service, a PLACEHOLDER: barcode
+    symbol positions stand in for label boxes, their contents discarded.
     """
 
-    def __init__(self, dks: List[Deck], labels=None, packages=None, min_conf: float = 0.4):
+    def __init__(self, dks: List[Deck], labels=None, packages=None, min_conf: float = 0.4,
+                 package_conf: float = 0.5):
         self.dks = {(d.shelf, d.level): d for d in dks}
         self.labels, self.packages = labels, packages     # vision service clients, or None
-        self.min_conf = min_conf
+        self.min_conf, self.package_conf = min_conf, package_conf
 
     def _ray_to_plane(self, frame: Frame, u: float, v: float, plane_x: float):
-        (eye, look), fx = frame.camera_pose
-        right = _unit(_cross(look, (0.0, 0.0, 1.0)))
-        down = _cross(look, right)
-        cx, cy = frame.image.width / 2, frame.image.height / 2
-        d = [look[i] + (u - cx) / fx * right[i] + (v - cy) / fx * down[i] for i in range(3)]
+        e, d = geo.ray(frame, u, v)
         if abs(d[0]) < 1e-6:
             return None
-        t = (plane_x - eye[0]) / d[0]
-        return [eye[i] + t * d[i] for i in range(3)] if t > 0 else None
+        t = (plane_x - e[0]) / d[0]
+        return [float(x) for x in e + t * d] if t > 0 else None
 
     def _level_of(self, shelf: str, z: float) -> Optional[int]:
         tops = sorted((d.top_z, lv) for (s, lv), d in self.dks.items() if s == shelf)
@@ -341,7 +366,7 @@ class Perception:
 
     async def _label_boxes(self, img) -> List[Tuple[float, float, float, float]]:
         if self.labels:
-            dets = await self.labels.get_detections(img)
+            dets = await self.labels.get_detections(_viam(img))
             return [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets
                     if d.class_name == "shipping_label" and d.confidence >= self.min_conf]
         boxes = []           # PLACEHOLDER: symbol positions; text discarded
@@ -352,25 +377,62 @@ class Perception:
             boxes.append((min(xs), min(ys), max(xs), max(ys)))
         return _merge_boxes(boxes, gap=60)
 
+    async def _package_boxes(self, img) -> List[Tuple[float, float, float, float]]:
+        if not self.packages:
+            return []
+        dets = await self.packages.get_detections(_viam(img))
+        return [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets
+                if d.class_name in ("box", "envelope", "mailer") and d.confidence >= self.package_conf]
+
+    def _on_shelf(self, shelf: str, p) -> Optional[Tuple[int, "Deck"]]:
+        level = self._level_of(shelf, p[2])
+        d = self.dks.get((shelf, level))
+        if d is None or not (d.y_min - 50 <= p[1] <= d.y_max + 50) or not (d.front_x - 80 <= p[0] <= d.front_x + 700):
+            return None
+        return level, d
+
     async def locate(self, frame: Frame) -> List[Candidate]:
         vp = frame.viewpoint
-        d = self.dks[(vp.shelf, vp.level)]
-        plane_x = d.front_x + LABEL_SETBACK_MM
+        d0 = self.dks[(vp.shelf, vp.level)]
+        plane_x = d0.front_x + LABEL_SETBACK_MM
         out = []
-        for (x0, y0, x1, y1) in await self._label_boxes(frame.image):
-            mid = self._ray_to_plane(frame, (x0 + x1) / 2, (y0 + y1) / 2, plane_x)
-            tl = self._ray_to_plane(frame, x0, y0, plane_x)
-            br = self._ray_to_plane(frame, x1, y1, plane_x)
-            if not mid or not tl or not br:
+        labels = await self._label_boxes(frame.image)
+        for (x0, y0, x1, y1) in labels:
+            got = geo.label_from_depth(frame, (x0, y0, x1, y1)) if frame.depth is not None else None
+            if got is not None:
+                mid, n, size = got
+                mid, normal = [float(v) for v in mid], [round(float(v), 4) for v in n]
+            else:
+                mid = self._ray_to_plane(frame, (x0 + x1) / 2, (y0 + y1) / 2, plane_x)
+                tl = self._ray_to_plane(frame, x0, y0, plane_x)
+                br = self._ray_to_plane(frame, x1, y1, plane_x)
+                if not mid or not tl or not br:
+                    continue
+                size, normal = [abs(tl[1] - br[1]), abs(tl[2] - br[2])], [-1.0, 0.0, 0.0]
+            where = self._on_shelf(vp.shelf, mid)
+            if where is None:
                 continue
-            level = self._level_of(vp.shelf, mid[2])
-            if level is None or not (d.y_min - 50 <= mid[1] <= d.y_max + 50):
-                continue
+            level, d = where
             crop = frame.image.crop((int(x0), int(y0), int(x1), int(y1)))
             out.append(Candidate("", vp.shelf, level, int((mid[1] - d.y_min) // BAY_MM),
-                                 [round(v, 1) for v in mid],
-                                 [round(abs(tl[1] - br[1]), 1), round(abs(tl[2] - br[2]), 1)],
-                                 True, fingerprint=dhash(crop), pixel_box=[x0, y0, x1, y1]))
+                                 [round(v, 1) for v in mid], [round(v, 1) for v in size],
+                                 True, label_normal=normal, fingerprint=dhash(crop),
+                                 pixel_box=[x0, y0, x1, y1]))
+        if frame.depth is None:
+            return out
+        for (x0, y0, x1, y1) in await self._package_boxes(frame.image):
+            if any(x0 <= (a + c) / 2 <= x1 and y0 <= (b + e) / 2 <= y1 for a, b, c, e in labels):
+                continue                     # its label is above
+            p = geo.depth_at(frame, (x0, y0, x1, y1))
+            if p is None:
+                continue
+            where = self._on_shelf(vp.shelf, p)
+            if where is None:
+                continue
+            level, d = where
+            out.append(Candidate("", vp.shelf, level, int((p[1] - d.y_min) // BAY_MM),
+                                 [round(float(v), 1) for v in p], [0.0, 0.0], False,
+                                 pixel_box=[x0, y0, x1, y1]))
         return out
 
 
@@ -394,10 +456,100 @@ def _merge_boxes(boxes, gap: float):
 
 
 class Reader:
-    """Carrier barcodes (allowlisted formats only) and OCR of the SHIP TO block."""
+    """Carrier barcodes (allowlisted formats only) and OCR of the SHIP TO block, read from
+    the label alone: found again in the close view (the labels service, else the
+    candidate's label projected), other labels (stickers) blanked, then straightened onto
+    the label's own plane from the depth and turned so its text runs level. The clutter run
+    read "FRAGILE / WITH CARE" off a sticker and nothing off a 65 deg view without this."""
 
-    def __init__(self):
+    def __init__(self, labels=None, min_conf: float = 0.3):
         self.ocr = None          # loaded on first use, in a thread: it takes seconds
+        self.labels, self.min_conf = labels, min_conf
+
+    async def _regions(self, frame: Frame, c: Candidate):
+        """(the label's box in this frame, other labels' boxes), or (None, [])."""
+        target = None
+        try:
+            target = project(frame, c.position_mm) if frame.camera_pose and frame.camera_pose[0] else None
+        except ValueError:
+            target = None
+        W, H = frame.image.size
+        tx, ty = target if target else (W / 2, H / 2)
+        if self.labels:
+            dets = [d for d in await self.labels.get_detections(_viam(frame.image)) if d.confidence >= self.min_conf]
+            ship = [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets if d.class_name == "shipping_label"]
+            other = [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets if d.class_name == "other_label"]
+            ship = [b for b in ship if math.hypot((b[0] + b[2]) / 2 - tx, (b[1] + b[3]) / 2 - ty) < 0.35 * W]
+            if ship:
+                return min(ship, key=lambda b: math.hypot((b[0] + b[2]) / 2 - tx, (b[1] + b[3]) / 2 - ty)), other
+            return None, other
+        if target is None or not any(c.size_mm):
+            return None, []
+        try:                         # no labels service: the candidate's label, projected, padded
+            a, b = geo.in_plane_axes(c.label_normal, frame.camera_pose[0][1])
+        except ValueError:
+            return None, []
+        half = 0.7 * max(c.size_mm)
+        corners = [[c.position_mm[i] + sa * half * a[i] + sb * half * b[i] for i in range(3)]
+                   for sa in (-1, 1) for sb in (-1, 1)]
+        return project_box(frame, corners), []
+
+    def _read_region(self, frame: Frame, box, others) -> Reading:
+        import numpy as np
+        self._load()
+        if box is None:
+            return self._read(frame.image)
+        img = frame.image
+        if others:                   # blank stickers, except where they overlap the label
+            img = img.copy()
+            from PIL import ImageDraw
+            dr = ImageDraw.Draw(img)
+            keep = img.crop(tuple(int(v) for v in box))
+            for o in others:
+                dr.rectangle([int(v) for v in o], fill=(128, 128, 128))
+            img.paste(keep, (int(box[0]), int(box[1])))
+        f = Frame(image=img, viewpoint=frame.viewpoint, camera_pose=frame.camera_pose, depth=frame.depth)
+        tries = []
+        straight = None
+        try:
+            straight = geo.rectify(f, box) if frame.depth is not None else None
+        except ValueError:
+            straight = None
+        if straight is not None:
+            tries.append(straight)
+        x0, y0, x1, y1 = box
+        mx, my = 0.12 * (x1 - x0), 0.12 * (y1 - y0)
+        x0, y0 = max(0, int(x0 - mx)), max(0, int(y0 - my))
+        x1, y1 = min(img.width, int(x1 + mx)), min(img.height, int(y1 + my))
+        crop = img.crop((x0, y0, x1, y1))
+        s = max(1.0, min(3.0, 900 / max(crop.size)))
+        crop = crop.resize((int(crop.width * s), int(crop.height * s)), Image.Resampling.BICUBIC)
+        tries.append((crop, np.array([[1 / s, 0, x0], [0, 1 / s, y0], [0, 0, 1.0]]), {"crop": True}))
+        out = None
+        for im, Hm, info in tries:
+            im, Rm = _level_text(im, self.ocr)
+            r = self._read(im)
+            Hf = Hm @ Rm
+            for m in r.marks:
+                pts = [geo.apply_h(Hf, x, y) for x, y in ((m["box"][0], m["box"][1]), (m["box"][2], m["box"][1]),
+                                                          (m["box"][2], m["box"][3]), (m["box"][0], m["box"][3]))]
+                m["box"] = [min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)]
+            if out is None:          # the straightened view leads; the crop fills its gaps
+                what = (f"label, straightened from {info['tilt_deg']:.0f} deg" if "tilt_deg" in info else "label (crop)")
+                out = r
+                out.marks.insert(0, {"box": list(box), "text": what, "kind": "label"})
+            else:
+                if not out.tracking and r.tracking:
+                    out.tracking = r.tracking
+                    out.marks += [m for m in r.marks if m["kind"] == "barcode"]
+                for k, v in r.symbols.items():
+                    out.symbols.setdefault(k, v)
+                if not out.ship_to and r.ship_to:
+                    out.ship_to = r.ship_to
+                    out.marks += [m for m in r.marks if m["kind"] == "ocr"]
+            if out.tracking and out.ship_to:
+                break
+        return out
 
     def _load(self):
         if self.ocr is None:
@@ -471,7 +623,36 @@ class Reader:
         return best, best_marks
 
     async def read(self, frame: Frame, c: Candidate) -> Reading:
-        return await asyncio.to_thread(self._read, frame.image)
+        box, others = await self._regions(frame, c)
+        return await asyncio.to_thread(self._read_region, frame, box, others)
+
+
+def _level_text(im, ocr):
+    """`im` turned so its text runs level (to the nearest quarter turn, which _lines tries),
+    and the 3x3 map from the turned image's pixels back to `im`'s. A label lying on flat
+    mail sits at any angle; the OCR reads skewed lines poorly and orders them wrongly."""
+    import numpy as np
+    res, _ = ocr(_np(im))
+    angs = []
+    for quad, t, _ in res or []:
+        if len(t) >= 4:
+            (ax, ay), (bx, by) = quad[0], quad[1]
+            a = math.degrees(math.atan2(by - ay, bx - ax))
+            angs.append(((a + 45) % 90) - 45)
+    if not angs:
+        return im, np.eye(3)
+    a = float(np.median(angs))
+    if abs(a) < 6:
+        return im, np.eye(3)
+    t = math.radians(a)
+    W, H = im.size
+    W2, H2 = int(abs(W * math.cos(t)) + abs(H * math.sin(t))), int(abs(W * math.sin(t)) + abs(H * math.cos(t)))
+    ca, sa = math.cos(t), math.sin(t)
+    M = np.array([[ca, -sa, W / 2 - ca * W2 / 2 + sa * H2 / 2],
+                  [sa, ca, H / 2 - sa * W2 / 2 - ca * H2 / 2], [0, 0, 1.0]])
+    out = im.transform((W2, H2), Image.Transform.AFFINE, tuple(M[:2].ravel()),
+                       resample=Image.Resampling.BICUBIC, fillcolor=(128, 128, 128))
+    return out, M
 
 
 def _np(img):
@@ -529,4 +710,4 @@ def ports_from_robot(robot: RobotClient, dks: List[Deck], labels: str = "", pack
     return dict(mover=mover, camera=Camera(ViamCamera.from_robot(robot, camera), mover),
                 perception=Perception(dks, VisionClient.from_robot(robot, labels) if labels else None,
                                       VisionClient.from_robot(robot, packages) if packages else None),
-                reader=Reader(), gripper=Gripper(ViamGripper.from_robot(robot, gripper)))
+                reader=Reader(VisionClient.from_robot(robot, labels) if labels else None), gripper=Gripper(ViamGripper.from_robot(robot, gripper)))

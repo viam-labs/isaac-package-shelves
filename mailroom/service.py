@@ -14,6 +14,8 @@ DoCommand (unknown or malformed commands raise; refused controls answer ok: fals
   start {levels?, client_id?}    one sweep (manual trigger; no continuous mode)
   pause / resume / step / stop   step: while paused, one action; stop: cancel, then arm.stop()
   config {standoff_mm?, summary?}
+  reset                          forget every package (registry) and the dry-run posts, for a
+                                 fresh trial; refused while a sweep runs. Events are kept.
 
 Slack stays dry-run: posts are kept and shown, nothing is sent.
 """
@@ -221,6 +223,16 @@ class MailroomCore:
         return {"registry_version": self.registry.version,
                 "packages": sorted(rows, key=lambda r: -r["updated_at"])}
 
+    def reset(self, cmd: dict) -> dict:
+        if self.task is not None and not self.task.done():
+            return self._control("reset", cmd, False, "a sweep is running")
+        n = self.registry.reset()
+        if hasattr(self.notifier, "posts"):
+            self.notifier.posts = []
+        out = self._control("reset", cmd, True)
+        out["forgot"] = n
+        return out
+
     def configure(self, cmd: dict) -> dict:
         if "standoff_mm" in cmd:
             self.config.standoff_mm = float(cmd["standoff_mm"])
@@ -246,6 +258,8 @@ class MailroomCore:
             return await self.stop(cmd)
         if name in ("pause", "resume", "step"):
             return getattr(self, name)(cmd)
+        if name == "reset":
+            return self.reset(cmd)
         if name == "config":
             return self.configure(cmd)
         raise ValueError(f"unknown command {name!r}")

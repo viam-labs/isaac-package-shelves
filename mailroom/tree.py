@@ -46,6 +46,7 @@ from .registry import Registry, key_for
 class Config:
     standoff_mm: float = 150.0        # close view for reading (label_read.py --standoff 120/150)
     merge_mm: float = 60.0            # two sightings this close on one level are one package
+    hidden_merge_mm: float = 250.0    # a package seen without its label, this close to another sighting, is that one (live: one carton, two views, 150 mm apart)
     summary: bool = True              # post a one-line summary per sweep
 
 
@@ -103,10 +104,17 @@ class Context:
 
     def merge(self, found: List[Candidate]) -> None:
         """Add one frame's packages; a package seen from two viewpoints is kept once, the
-        sighting with a visible label winning."""
+        sighting with a visible label winning. A package seen without its label is placed by
+        its body, not its label, so it is matched more loosely: from another view the same
+        package may show its label a hand's width away."""
+        cfg = self.config
         for c in found:
-            same = next((o for o in self.candidates if o.shelf == c.shelf and o.level == c.level
-                         and math.dist(o.position_mm, c.position_mm) <= self.config.merge_mm), None)
+            near = [o for o in self.candidates if o.shelf == c.shelf and o.level == c.level]
+            same = next((o for o in near if math.dist(o.position_mm, c.position_mm) <= cfg.merge_mm), None)
+            if same is None:
+                loose = next((o for o in near if (not c.label_visible or not o.label_visible)
+                              and math.dist(o.position_mm, c.position_mm) <= cfg.hidden_merge_mm), None)
+                same = loose
             if same is None:
                 c.id = f"{c.shelf}/L{c.level}/{len(self.candidates):02d}"
                 self.candidates.append(c)

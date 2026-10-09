@@ -28,6 +28,7 @@ class Viewpoint:
     level: int
     eye_mm: Tuple[float, float, float]
     look: Tuple[float, float, float]        # unit vector the camera looks along (world)
+    target_mm: Optional[Tuple[float, float, float]] = None   # what the view is aimed at, if a fallback moves the eye
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Frame:
     image: Any                               # PIL image (real) or a stand-in (fakes)
     viewpoint: Optional[Viewpoint]
     camera_pose: Any = None                  # world pose the image was taken from
+    depth: Any = None                        # (H, W) uint16 mm along the optical axis, or None
 
 
 @dataclass

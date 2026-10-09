@@ -79,6 +79,13 @@ class Registry:
             e.escalations = old.escalations
         return e
 
+    def reset(self) -> int:
+        """Forget everything (a fresh trial). Returns how many entries were dropped."""
+        n = len(self.entries)
+        self.entries = {}
+        self._save()
+        return n
+
     # tier 2 -------------------------------------------------------------------------
     def notified(self, key: str) -> bool:
         e = self.entries.get(key)

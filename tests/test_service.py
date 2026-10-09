@@ -145,3 +145,20 @@ def test_perceived_packages_become_obstacles():
     assert abs((f["center"][0] - f["dims"][0] / 2) - 485.0) < 1e-6       # face just in front of the label
     assert f["center"][2] - f["dims"][2] / 2 == 900.0                      # from the deck up
     assert t["center"][2] + t["dims"][2] / 2 == 920.0                      # top label: up to 10 mm above it
+
+
+def test_reset_forgets_packages_between_trials_but_not_mid_sweep(tmp_path):
+    async def go():
+        w = fakes.FakeWorld(shelf())
+        c = core(tmp_path, w)
+        await c.do_command({"command": "start"})
+        assert not (await c.do_command({"command": "reset"}))["ok"]      # a sweep is running
+        await c.task
+        assert c.packages({"status": "notified"})["packages"]
+        r = await c.do_command({"command": "reset"})
+        assert r["ok"] and r["forgot"] >= 2
+        assert not c.packages({})["packages"]
+        await c.do_command({"command": "start"})
+        await c.task
+        assert len(c.packages({"status": "notified"})["packages"]) == 2  # notified afresh
+    asyncio.run(go())

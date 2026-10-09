@@ -112,7 +112,7 @@ class Mailroom(Generic, EasyResource):
     def _ports(self) -> Dict[str, Any]:
         d = self.deps
         mover = io.Mover(d["motion"], d["arm"], self._decks or [])
-        perception, reader = io.Perception(self._decks or [], d["labels"], d["packages"]), io.Reader()
+        perception, reader = io.Perception(self._decks or [], d["labels"], d["packages"]), io.Reader(d["labels"])
         if self.gt:      # GROUND-TRUTH MODE (opt-in): imported only here
             from . import ground_truth as gt
             perception = gt.GroundTruthPerception(gt.Manifest(d["stocker"]), self._decks or [])
