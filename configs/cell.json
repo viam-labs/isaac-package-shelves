@@ -205,6 +205,50 @@
         "fov_deg": 58
       }
     },
-    "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)"
+    "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
+    "inspect": {
+      "_doc": "The inspection station: the arm holds a package by the face it picked (cup axis +x, the package beyond the cups) centred on spot_mm and rolls it through four turns in front of a fixed camera on a stand beside the table, which sees each side face; with the cup axis toward the camera (-y) it sees the back face. Reach measured: every roll of both is reachable at this spot. The stand is an obstacle to the planner.",
+      "spot_mm": [
+        250.0,
+        -250.0,
+        1150.0
+      ],
+      "camera": {
+        "position": [
+          0.25,
+          -0.72,
+          1.15
+        ],
+        "target": [
+          0.25,
+          -0.25,
+          1.15
+        ],
+        "fov_deg": 50,
+        "width": 1920,
+        "height": 1080,
+        "depth": true
+      },
+      "stand_mm": {
+        "center": [
+          250.0,
+          -750.0,
+          575.0
+        ],
+        "dims": [
+          60.0,
+          60.0,
+          1150.0
+        ]
+      },
+      "lamp": {
+        "position": [
+          0.25,
+          -0.55,
+          1.4
+        ],
+        "intensity": 30000.0
+      }
+    }
   }
 }

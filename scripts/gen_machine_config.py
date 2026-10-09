@@ -104,6 +104,17 @@ def package_props() -> list:
              "position": [v / 1000.0 for v in parks[s["name"]]]} for s in pool]
 
 
+def inspect_props(cell: spec.Cell) -> list:
+    """The inspection camera's stand, as a fixed dark post (the frame system has it too)."""
+    ins = cell.extras.get("inspect")
+    if not ins:
+        return []
+    st = ins["stand_mm"]
+    return [{"name": "inspect_stand", "type": "cube", "size": 1.0, "fixed": True,
+             "position": [v / 1000.0 for v in st["center"]],
+             "scale": [v / 1000.0 for v in st["dims"]], "color": [0.15, 0.15, 0.16]}]
+
+
 def build(cell: spec.Cell, mock: bool) -> dict:
     (ax, ay, az), arm_yaw = cell.arm_base_mm()
     stage = spec.GENERATED / "cell.usda"
@@ -133,12 +144,16 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "boot_timeout_sec": 600,
                 # The package pool, all parked on the floor behind the station at boot; the
                 # stocker relabels and places them (packages/stocker.py).
-                "props": package_props(),
+                "props": package_props() + inspect_props(cell),
                 # an inspection light beside the wrist camera, riding link6 with it
                 **({"lighting": {"lamps": [{
                     "name": "wrist-lamp", "kind": "sphere", "intensity": WRIST_LAMP_INTENSITY,
                     "radius_m": 0.015, "parent_prim": f"{ARM_PRIM}/link6",
-                    "local_position": [isaac_mount_m[0], isaac_mount_m[1], isaac_mount_m[2] - 0.03]}]}}
+                    "local_position": [isaac_mount_m[0], isaac_mount_m[1], isaac_mount_m[2] - 0.03]}]
+                    + ([{"name": "inspect-lamp", "kind": "sphere", "radius_m": 0.05,
+                         "intensity": cell.extras["inspect"]["lamp"]["intensity"],
+                         "local_position": cell.extras["inspect"]["lamp"]["position"]}]
+                       if cell.extras.get("inspect", {}).get("lamp") else [])}}
                    if WRIST_LAMP_INTENSITY else {}),
             },
         },
@@ -231,6 +246,19 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             "attributes": {"world": "sim-world", "position": pc["position"], "target": pc["target"],
                            "width": 1920, "height": 1080, "fov_deg": pc.get("fov_deg", 60.0)},
         })
+    # the inspection station (mailroom pick-and-turn): a fixed camera on a stand beside the
+    # table, looking at where the arm holds a package cups-down to turn it
+    ins = cell.extras.get("inspect")
+    if ins:
+        ic = ins["camera"]
+        components.append({
+            "name": "inspect-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
+            "attributes": {"world": "sim-world", "position": ic["position"], "target": ic["target"],
+                           "width": ic.get("width", 1920), "height": ic.get("height", 1080),
+                           "fov_deg": ic.get("fov_deg", 50.0), "depth": bool(ic.get("depth", True))},
+        })
+        st = ins["stand_mm"]
+        components.append(fake("inspect-stand", "world", st["center"], box_geometry(st["dims"], "inspect-stand")))
     components += obstacle_components(cell)
     # the mailroom's annotated view (mailroom/service_viam.py): what it found and read, live
     components.append({"name": "mailroom-view", "api": "rdk:component:camera",
