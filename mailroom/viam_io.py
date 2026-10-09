@@ -758,7 +758,9 @@ def ports_from_robot(robot: RobotClient, dks: List[Deck], labels: str = "", pack
 # better higher up, so a package is drawn out rising.
 REACH_X_BY_Z = [(980.0, 400.0), (1060.0, 350.0), (1140.0, 200.0), (1380.0, 150.0)]
 CUPS_MM = (91.6, 122.5)        # the AS1200's cup base: across, along its long side
-HEAVY_MARGIN = 1.3             # below this once the weight is on the cups, set it back down
+HEAVY_MARGIN = 2.0             # below this once the weight is on the cups, set it back down: the swing
+                               # to the camera peeled cartons that lifted at 1.5 and 1.9 (live), and
+                               # suction sizing guides use ~2 for a grip held sideways
 
 
 def reach_x(z: float) -> float:

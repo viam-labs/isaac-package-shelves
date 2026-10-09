@@ -82,7 +82,10 @@ async def main():
     ap.add_argument("--layout", default="clutter")
     ap.add_argument("--kinds", default="")
     ap.add_argument("--wear", type=float, default=1.0)
-    ap.add_argument("--cameras", default="photo-hero,mailroom-view,wrist-cam")
+    ap.add_argument("--cameras", default="photo-hero,mailroom-view,inspect-cam,wrist-cam")
+    ap.add_argument("--masses", default="", help="pool | random")
+    ap.add_argument("--turn-p", type=float, default=None, help="share of cartons with the label to a side")
+    ap.add_argument("--away-p", type=float, default=0.0, help="share of cartons with the label to the back")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -96,12 +99,16 @@ async def main():
     try:
         mr, stocker = Generic.from_robot(robot, "mailroom"), Generic.from_robot(robot, "stocker")
         await stocker.do_command({"command": "clear"})
+        await mr.do_command({"command": "reset", "client_id": "video"})     # a fresh registry
         task = asyncio.create_task(rec.run())
         await asyncio.sleep(2)
         res = await stocker.do_command({"command": "restock", "seed": a.seed, "count": a.count,
                                         "shelves": ["shelf-a"], "wear": a.wear, "layout": a.layout,
                                         "levels": [int(x) for x in a.levels.split(",")],
-                                        "kinds": [k for k in a.kinds.split(",") if k]})
+                                        "kinds": [k for k in a.kinds.split(",") if k],
+                                        **({"masses": a.masses} if a.masses else {}),
+                                        **({"turn_p": a.turn_p} if a.turn_p is not None else {}),
+                                        **({"away_p": a.away_p} if a.away_p else {})})
         print("restocked", res["restock_id"], [(p["slot"], int(p["level"])) for p in res["packages"]])
         posts0 = int((await mr.do_command({"command": "posts", "since": 0}))["count"])
         since = int((await mr.do_command({"command": "poll", "since": -1}))["event_seq"])
