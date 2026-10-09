@@ -17,26 +17,32 @@ settle). 32 packages placed, 26 minutes of sweeping.
 | packages | 12 | 15 | 5 |
 | notified, right person | **7** | 0 | 0 |
 | notified, wrong person | **0** | **0** | 0 |
-| label faces side/back/down: escalated "no label visible" | 4 | 2 | 1 |
-| label faces side/back: not reported at all | 1 | 4 | 2 |
-| label faces top (flat mail, mostly stacked): not reported | | 4 | |
-| label toward the arm, not read | | 1 not detected, 1 tracking read but no SHIP TO, 1 top label not detected | |
+| label on a side/back/underneath: escalated "no label visible" | 5 | 4 | 1 |
+| label on the back: not reported | | 2 | 2 (side) |
+| label on top (flat mail, mostly stacked): not reported | | 5 | |
+| label toward the arm, not read | | 1 not detected, 1 tracking read but no SHIP TO | |
 | close view unreachable | | 2 | 2 |
-| reports matching no package (`extra`) | 2 | 3 | |
+| duplicate escalations (`extra`) | 1 | 2 | |
 
 - **Tidy shelves: every package whose label faced the arm was read and notified
-  correctly (7 of 7), with no wrong notices.** The rest had their label on a side
-  and were escalated for turning (4) or not reported (1).
-- **Clutter: nothing read, nothing wrong.** Of the 15, 8 were never reported: stacked
-  envelopes and mailers whose labels lie under the one on top, and cartons facing away
-  that the packages detector didn't separate from their neighbours. Two top labels were
-  out of reach for a close view, and one was read for its tracking number but not its
-  SHIP TO block (a 65 deg view).
+  correctly (7 of 7). The other 5 had their label on a side and were all escalated
+  for turning.** All 10 notices across the six trials landed within 34 mm of a
+  package addressed to that person: no wrong notices and no phantom ones.
+- **Clutter: nothing read, nothing wrong.** 7 of the 15 were never reported: stacked
+  envelopes and mailers whose labels lie under the one on top (5), and cartons facing
+  away that weren't told apart from a neighbour (2; the not-visible merge radius is
+  250 mm). Two top labels were out of reach for a close view, and one was read for its
+  tracking number but not its SHIP TO block (a 65 deg view).
 - **Level 5 is out of the cell's reach**: its deck is at 1720 mm and the wrist camera
   can't go above ~1500 mm, so the camera looks up at those packages and can't approach.
-- Scoring matches each report to at most one package (nearest label, 250 mm). Trials 1-5
-  were rescored against a re-restock of the same seed (the plan is seeded; settling
+- The `extra` reports are a package escalated twice (two sightings not merged), not
+  phantoms.
+- Scoring matches each report to at most one package: the nearest on its level, measured
+  to the label centre or the package centre, whichever is nearer, within 250 mm. Trials
+  1-5 were rescored against a re-restock of the same seed (the plan is seeded; settling
   varies by a few mm).
+- The reader OCRs the label straightened onto its plane when the depth gives a clean
+  plane, else a crop; the trial events don't record which read won.
 
 Fixes made during the trials: survey views aimed into their own bay (the top level was
 looking at the one below), one notice per person per spot (a mailer read twice from two

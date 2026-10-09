@@ -65,14 +65,17 @@ def where(p):
 def score(events, m, shelf: str, levels, tol: float = 250.0):
     """(tally, rows) for one run's events against the manifest `m`. Each notice, escalation
     and recognition is matched to at most one package: the nearest on its level (3D, to the
-    label centre), within `tol` mm, nearest pairs first. Clutter puts packages a hand apart,
+    label centre or the package centre, whichever is nearer), within `tol` mm, nearest pairs first. Clutter puts packages a hand apart,
     so a radius match alone credits one report to several packages. `extra` counts reports
     matched to no package (a phantom, or one package reported twice)."""
     import math
     reps = [e for e in events if e["ok"] and "position_mm" in (e.get("evidence") or {})
             and e["leaf"] in ("Notify", "Escalate", "IsKnown", "AlreadyNotified")]
     pk = [p for p in m["packages"] if p["shelf"] == shelf and int(p["level"]) in levels and p.get("ok", True)]
-    pairs = sorted((math.dist(where(p), e["evidence"]["position_mm"]), i, j)
+    # a report without a label (not visible) is placed on the package's visible face, which
+    # may be far from a label on its back: measure to the nearer of label and package centre
+    pairs = sorted((min(math.dist(where(p), e["evidence"]["position_mm"]),
+                        math.dist(p["settled_mm"], e["evidence"]["position_mm"])), i, j)
                    for i, p in enumerate(pk) for j, e in enumerate(reps)
                    if int(e["evidence"].get("level", -1)) == int(p["level"]))
     got = {i: [] for i in range(len(pk))}
