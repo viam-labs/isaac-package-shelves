@@ -13,6 +13,11 @@
       "model": "build-on-viam-remote:package-shelf:mailroom",
       "api": "rdk:service:generic",
       "short_description": "Behavior tree that sweeps shelves, reads labels and notifies recipients"
+    },
+    {
+      "model": "build-on-viam-remote:package-shelf:mailroom-view",
+      "api": "rdk:component:camera",
+      "short_description": "The mailroom's last frame, annotated with what it found and read"
     }
   ],
   "entrypoint": "module/run.sh",

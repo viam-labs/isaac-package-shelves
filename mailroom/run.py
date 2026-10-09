@@ -32,7 +32,7 @@ async def live(a) -> None:
         vps = io.viewpoints(dks, levels)
         ctx = Context(**io.ports_from_robot(robot, dks, a.labels_vision, a.packages_vision),
                       notifier=io.SlackNotifier() if a.slack else io.PrintNotifier(),
-                      registry=Registry(Path(a.registry)), people=recipient.load_roster(),
+                      registry=Registry(Path(a.registry)), people=recipient.load_roster(recipient.FICTIONAL),
                       viewpoints=vps, config=Config(standoff_mm=a.standoff), log_path=Path(a.log))
         print(f"{len(dks)} decks, {len(vps)} viewpoints on levels {sorted({v.level for v in vps})}")
         for i in range(a.sweeps):
@@ -49,7 +49,7 @@ async def fake(a) -> None:
     w = fakes.FakeWorld([P("a", "shelf-a", 3, -200, z[3], "Alex Moreno", "ENG-2 / 214", "SL1"),
                          P("b", "shelf-a", 4, 100, z[4], "Wei Zhang", "ENG-1 / 105", "SL2", read="garbled"),
                          P("c", "shelf-a", 5, 0, z[5], "Jo Smith", "FIN-1 / 118", "SL3", label_visible=False)])
-    ctx = Context(**fakes.ports(w), registry=Registry(Path(a.registry)), people=recipient.load_roster(),
+    ctx = Context(**fakes.ports(w), registry=Registry(Path(a.registry)), people=recipient.load_roster(recipient.FICTIONAL),
                   viewpoints=w.viewpoints("shelf-a", (3, 4, 5), (-250.0, 250.0), z.get),
                   log_path=Path(a.log))
     for i in range(a.sweeps):

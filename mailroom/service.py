@@ -85,6 +85,8 @@ class MailroomCore:
         self.result = ""
         self.last_error = ""
         self.ground_truth: List[str] = []   # set by the service: ground-truth mode parts
+        self.view = None                    # the latest annotated frame (PIL), for mailroom-view
+        self.view_seq, self.view_t = 0, 0.0
         self.lock = self.data / "sweep.lock"
         if self.lock.exists():
             self.last_error = f"restarted mid-sweep ({self.lock.read_text().strip()})"
@@ -127,6 +129,9 @@ class MailroomCore:
             if self.lock.exists():
                 self.lock.unlink()
 
+    def set_view(self, im) -> None:
+        self.view, self.view_seq, self.view_t = im, self.view_seq + 1, time.time()
+
     # --- commands ----------------------------------------------------------------------------
     async def start(self, cmd: dict) -> dict:
         if self.task is not None and not self.task.done():
@@ -138,7 +143,8 @@ class MailroomCore:
         ports = self.ports()
         self.ctx = Context(**ports, notifier=self.notifier, registry=self.registry,
                            people=self.people, viewpoints=list(vps), config=self.config,
-                           on_event=self.log.append, frame_dir=self.data / "frames")
+                           on_event=self.log.append, frame_dir=self.data / "frames",
+                           on_view=self.set_view)
         self.sweep_id += 1
         self.state, self.result, self.last_error = "running", "", ""
         self.task = asyncio.get_running_loop().create_task(self._run(self.ctx))
@@ -191,6 +197,7 @@ class MailroomCore:
                "ground_truth": self.ground_truth,
                "last_error": self.last_error, "event_seq": self.log.seq,
                "registry_version": self.registry.version,
+               "view_seq": self.view_seq, "view_age_s": round(time.time() - self.view_t, 1) if self.view_t else None,
                "events": self.log.since(int(cmd.get("since", self.log.seq)))}
         if ctx is not None and ctx.root is not None:
             tip = ctx.running or ctx.waiting

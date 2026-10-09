@@ -51,6 +51,7 @@ class Candidate:
     fingerprint: str = ""                    # dHash hex of the label crop, else the package crop
     reason: str = ""                         # why it wasn't handled, if it wasn't
     stale: bool = False
+    pixel_box: Optional[List[float]] = None  # where it was in the frame that found it (overlay)
 
 
 @dataclass
@@ -59,3 +60,4 @@ class Reading:
     carrier: str = ""
     ship_to: List[str] = field(default_factory=list)   # OCR lines of the SHIP TO block
     symbols: Dict[str, List[str]] = field(default_factory=dict)  # allowlisted formats only
+    marks: List[Dict[str, Any]] = field(default_factory=list)    # {box, text, kind} for the overlay

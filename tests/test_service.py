@@ -17,7 +17,9 @@ def core(tmp_path, w):
     vps = lambda levels: w.viewpoints("shelf-a", levels or (3, 4, 5), (-300.0, 300.0), Z.get)  # noqa: E731
     p = fakes.ports(w)
     notifier = p.pop("notifier")
-    return MailroomCore(lambda: dict(p), vps, tmp_path, notifier=notifier, tick_s=0)
+    from mailroom import recipient
+    return MailroomCore(lambda: dict(p), vps, tmp_path, notifier=notifier, tick_s=0,
+                        people=recipient.load_roster(recipient.FICTIONAL))
 
 
 async def until(pred, timeout=5.0):

@@ -64,6 +64,8 @@ class Context:
     log_path: Optional[Path] = None
     frame_dir: Optional[Path] = None             # close-view frames are saved here, if set
     on_event: Optional[object] = None            # callable(rec): the service's event log
+    on_view: Optional[object] = None             # callable(PIL image): the mailroom-view camera
+    close: Optional[dict] = None                 # the current close view (image, header, marks)
     gate: Gate = field(default_factory=Gate)
     root: Optional[object] = None                # the built tree, while a sweep runs
     running: Optional[object] = None             # the action whose task is in flight
@@ -83,7 +85,7 @@ class Context:
     events: list = field(default_factory=list)
 
     def reset_sweep(self) -> None:
-        self.vp_i, self.vp, self.candidates, self.taken = 0, None, [], set()
+        self.vp_i, self.vp, self.candidates, self.taken, self.close = 0, None, [], set(), None
         self.current, self.reading, self.match, self.key = None, None, None, ""
         self.seen_keys, self.surveyed, self.stats = set(), set(), Counter()
 
@@ -115,6 +117,18 @@ class Context:
     def where(self, c: Candidate) -> str:
         return f"{c.shelf} level {c.level}, bay {c.bay}"
 
+    def show(self, image, header, marks, footer: str = "", color=(255, 255, 255)) -> None:
+        """Publish an annotated frame to the mailroom-view camera (if one is attached)."""
+        if self.on_view is None or not hasattr(image, "convert"):
+            return
+        from .annotate import render
+        self.on_view(render(image, header, marks, footer, color))
+
+    def show_outcome(self, footer: str, color) -> None:
+        """Redraw the current close view with how it ended."""
+        if self.close:
+            self.show(self.close["image"], self.close["header"], self.close["marks"], footer, color)
+
 
 # --- leaves -------------------------------------------------------------------------------
 
@@ -137,6 +151,15 @@ class CaptureLocate(AsyncAction):
         frame = await self.ctx.camera.capture(self.ctx.vp)
         found = await self.ctx.perception.locate(frame)
         self.ctx.merge(found)
+        vp = self.ctx.vp
+        marks = [{"box": c.pixel_box, "kind": "label" if c.label_visible else "label_hidden",
+                  "text": ("label" if c.label_visible else "label hidden") + f"  L{c.level} bay {c.bay}"}
+                 for c in found if c.pixel_box]
+        mode = " [ground truth]" if type(self.ctx.perception).__name__.startswith("GroundTruth") else ""
+        self.ctx.show(frame.image, [f"SURVEY  view {self.ctx.vp_i}/{len(self.ctx.viewpoints)}: {vp.shelf} level {vp.level}{mode}",
+                                    "looking at the shelf front from 300 mm out, tilted down to see front and top labels",
+                                    f"{len(found)} package label(s) in this view; {len(self.ctx.candidates)} found so far"],
+                      marks)
         if hasattr(self.ctx.mover, "set_known"):
             self.ctx.mover.set_known(self.ctx.candidates)
         self.ctx.surveyed.add((self.ctx.vp.shelf, self.ctx.vp.level))
@@ -177,6 +200,17 @@ class ReadLabel(AsyncAction):
             frame.image.save(self.ctx.frame_dir / name, quality=90)
         r = await self.ctx.reader.read(frame, self.ctx.current)
         self.ctx.reading = r
+        c = self.ctx.current
+        found = []
+        if r.tracking:
+            found.append(f"tracking {r.tracking}")
+        if r.ship_to:
+            found.append("SHIP TO: " + " / ".join(x[:24] for x in r.ship_to[:2]))
+        self.ctx.close = {"image": frame.image, "marks": list(r.marks),
+                          "header": [f"READ  {c.id}  ({self.ctx.where(c)})",
+                                     "close view of the shipping label: barcodes (orange) and OCR text (blue)",
+                                     "; ".join(found) or "nothing readable"]}
+        self.ctx.show_outcome("reading...", (220, 220, 220))
         ev = {"tracking": r.tracking, "ship_to": [l[:40] for l in r.ship_to[:4]],
               "symbols": {k: len(v) for k, v in r.symbols.items()}}
         if not r.tracking and not r.ship_to:
@@ -189,7 +223,9 @@ class Resolve(AsyncAction):
         m = rcp.resolve(self.ctx.reading.ship_to, self.ctx.people) if self.ctx.reading.ship_to else None
         self.ctx.match = m
         if m is None or m.person is None:
+            self.ctx.show_outcome("recipient uncertain: " + (m.reason if m else "no SHIP TO text"), (255, 180, 60))
             return Outcome(False, LOW_CONFIDENCE, {"why": m.reason if m else "no SHIP TO text"})
+        self.ctx.show_outcome(f"-> {m.person.name}  ({m.reason}, {m.score:.2f})", (120, 230, 140))
         self.ctx.key = key_for(self.ctx.reading.tracking, m.person.id, self.ctx.current)
         return Outcome(True, evidence={"recipient": m.person.id, "score": round(m.score, 3),
                                        "by": m.reason})
@@ -202,6 +238,7 @@ class AlreadyNotified(AsyncAction):
         self.ctx.registry.seen_again(self.ctx.key, self.ctx.current)
         self.ctx.seen_keys.add(self.ctx.key)
         self.ctx.stats["already_notified"] += 1
+        self.ctx.show_outcome(f"{self.ctx.match.person.name}: already notified, not posting again", (150, 150, 255))
         c = self.ctx.current
         return Outcome(True, evidence={"key": self.ctx.key, "level": c.level, "position_mm": c.position_mm})
 
@@ -218,6 +255,7 @@ class Notify(AsyncAction):
         except Exception as e:  # noqa: BLE001
             return Outcome(False, NOTIFY_FAILED, {"error": str(e)[:200]})
         self.ctx.registry.mark_notified(self.ctx.key, c, p.id, p.name, r.tracking)
+        self.ctx.show_outcome(f"Slack (dry run): package for {p.name}", (120, 230, 140))
         self.ctx.seen_keys.add(self.ctx.key)
         self.ctx.stats["notified"] += 1
         return Outcome(True, evidence={"key": self.ctx.key, "recipient": p.id, "level": c.level,
@@ -255,6 +293,7 @@ class Escalate(AsyncAction):
             except Exception:  # noqa: BLE001 - nothing further to escalate to
                 pass
         self.ctx.registry.mark_escalated(c, reason, posted)
+        self.ctx.show_outcome(f"not delivered: {self.TEXT.get(reason, reason)}", (255, 180, 60))
         return Outcome(True, evidence={"reason": reason, "posted": posted, "level": c.level,
                                        "position_mm": c.position_mm})
 
@@ -307,7 +346,7 @@ def describe(item) -> str:
 
 
 def _bind_candidate(ctx: Context, c) -> None:
-    ctx.current, ctx.reading, ctx.match, ctx.key = c, None, None, ""
+    ctx.current, ctx.reading, ctx.match, ctx.key, ctx.close = c, None, None, "", None
 
 
 def build(ctx: Context) -> py_trees.behaviour.Behaviour:

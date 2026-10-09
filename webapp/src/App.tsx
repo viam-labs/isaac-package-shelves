@@ -165,8 +165,22 @@ function Bar({ label, v }: { label: string; v: [number, number] }) {
 
 // --- camera --------------------------------------------------------------------------------
 
+const CAMERAS = ['mailroom-view', 'wrist-cam', 'overview-cam', 'photo-hero'];
+
 function CameraPanel({ robot }: { robot: RobotClient | null }) {
-  const [name, setName] = useState('wrist-cam');
+  return (
+    <section className="card camera">
+      <div className="cams">
+        <CameraPane robot={robot} initial="mailroom-view" />
+        <CameraPane robot={robot} initial="wrist-cam" />
+      </div>
+      <p className="muted small">mailroom-view: the frame the robot last used, with what it found and read (drawn by the service). wrist-cam: live.</p>
+    </section>
+  );
+}
+
+function CameraPane({ robot, initial }: { robot: RobotClient | null; initial: string }) {
+  const [name, setName] = useState(initial);
   const video = useRef<HTMLVideoElement>(null);
   const [still, setStill] = useState<string | null>(null);
   const [mode, setMode] = useState('');
@@ -195,16 +209,16 @@ function CameraPanel({ robot }: { robot: RobotClient | null }) {
   }, [robot, name]);
 
   return (
-    <section className="card camera">
-      <h2>Camera
+    <div>
+      <h2>
         <select value={name} onChange={(e) => { setStill(null); setMode(''); setName(e.target.value); }}>
-          <option>wrist-cam</option><option>overview-cam</option>
+          {CAMERAS.map((c) => <option key={c}>{c}</option>)}
         </select>
         <span className="muted small">{mode}</span>
       </h2>
       {mode === 'stills' ? (still ? <img src={still} alt={name} /> : <p className="muted">no image</p>)
         : <video ref={video} autoPlay muted playsInline />}
-    </section>
+    </div>
   );
 }
 

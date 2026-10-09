@@ -169,13 +169,16 @@ def _footprint(dims, pose):
 
 
 def plan_clutter(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
-                 shelves: Optional[List[str]] = None) -> List[Placement]:
+                 shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None,
+                 kinds: Optional[List[str]] = None) -> List[Placement]:
     """A cluttered restock: any yaw, some tilted or lying on a side or end, packed tight two
     rows deep, smaller packages stacked on larger ones where the headroom allows, flat mail
-    heaped. Physics settles it all; the manifest reports where things came to rest."""
+    heaped. Physics settles it all; the manifest reports where things came to rest.
+    `levels` / `kinds`: the same test-setup filters as plan()."""
     rng = random.Random(seed)
     targets = [s for s in cell.shelves if not shelves or s.name in shelves]
-    chosen = rng.sample(pool, k=min(count, len(pool)))
+    source = [p for p in pool if not kinds or any(p["name"].startswith(k) for k in kinds)]
+    chosen = rng.sample(source, k=min(count, len(source)))
     chosen.sort(key=lambda s: -s["dims_mm"][0] * s["dims_mm"][1])
     # ground items per (shelf, level): list of (x0, x1, y0, y1, height, placement)
     ground: Dict[tuple, list] = {(s.name, i): [] for s in targets for i in range(len(s.levels_mm))}
@@ -245,6 +248,8 @@ def plan_clutter(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: 
         for _ in range(40):
             s = rng.choice(targets)
             lvl = rng.randrange(len(s.levels_mm))
+            if levels and (lvl + 1) not in levels:
+                continue
             if fh + HEADROOM_MM > s.clear_heights_mm()[lvl]:
                 continue
             x = rng.uniform(-s.width_mm / 2 + POST_CLEAR_MM + ex / 2, s.width_mm / 2 - POST_CLEAR_MM - ex / 2)
@@ -464,7 +469,7 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
     if layout == "clutter":
-        placements = plan_clutter(cell, pool, seed, count, shelves)
+        placements = plan_clutter(cell, pool, seed, count, shelves, levels, kinds)
     else:
         placements = plan(cell, pool, seed, count, shelves, levels, kinds, sideways)
     restock_id = f"r{seed}-{int(time.time())}"

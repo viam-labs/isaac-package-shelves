@@ -5,7 +5,9 @@ the recipient's name and mailstop, a Code128 tracking number, and a DataMatrix h
 package id. The plain-text recipient is the thing a later round must read. The DataMatrix
 lets that round compare reading by barcode against reading by OCR on the same package.
 
-Carriers and people are fictional (packages/roster.json); no real carrier marks.
+Carriers and senders are fictional; recipients and the site come from packages/roster.json
+(for now six Viam people at headquarters; the fictional roster is roster-fictional.json).
+No real carrier marks.
 """
 
 from __future__ import annotations
@@ -120,9 +122,10 @@ def render_label(data: LabelData) -> Image.Image:
     y += fn.size + 10
     fa = _font("LiberationSans-Regular.ttf", 50 if big else 36)
     site = data.site
-    address = ((f"MAILSTOP {data.mailstop}", site["company"], site["street"],
+    stop = [f"MAILSTOP {data.mailstop}"] if data.mailstop else []
+    address = ((*stop, site["company"], site["street"],
                 f"{site['city']} {site['state']} {site['zip']}") if big else
-               (f"MAILSTOP {data.mailstop}  ·  {site['company']}",
+               ("  ·  ".join(stop + [site["company"]]),
                 f"{site['street']}, {site['city']} {site['state']} {site['zip']}"))
     for line in address:
         d.text((m, y), line, font=fa, fill="black")

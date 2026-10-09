@@ -41,8 +41,12 @@ def label_of(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     q, c = p["settled_wxyz"], p["settled_mm"]
     off = _rot(q, d["centre_mm"])
-    return {"centre": [c[i] + off[i] for i in range(3)], "normal": _rot(q, d["normal"]),
-            "size": [d["w"], d["h"]]}
+    u, v = _rot(q, d["u"]), _rot(q, d["v"])
+    centre = [c[i] + off[i] for i in range(3)]
+    corners = [[centre[i] + su * u[i] * d["w"] / 2 + sv * v[i] * d["h"] / 2 for i in range(3)]
+               for su in (-1, 1) for sv in (-1, 1)]
+    return {"centre": centre, "normal": _rot(q, d["normal"]), "size": [d["w"], d["h"]],
+            "corners": corners}
 
 
 class Manifest:
@@ -79,10 +83,14 @@ class GroundTruthPerception:
                 pos, visible, size = lab["centre"], facing >= MIN_FACING, lab["size"]
             else:
                 pos, visible, n, size = list(p["settled_mm"]), False, [-1.0, 0.0, 0.0], p["dims_mm"][:2]
+            box = None
+            if lab and frame.camera_pose is not None and getattr(frame.image, "width", None):
+                from .viam_io import project_box
+                box = project_box(frame, lab["corners"])
             out.append(Candidate("", vp.shelf, vp.level, int((pos[1] - d.y_min) // BAY_MM),
                                  [round(v, 1) for v in pos], [round(s, 1) for s in size], visible,
                                  label_normal=[round(v, 4) for v in n],
-                                 fingerprint=fp if visible else ""))
+                                 fingerprint=fp if visible else "", pixel_box=box))
         return out
 
 

@@ -33,7 +33,7 @@ def shelf():
 def make(world, reg_path, **cfg):
     vps = world.viewpoints("shelf-a", (2, 3, 4, 5), (-300.0, 300.0), Z.get)
     return Context(**fakes.ports(world), registry=Registry(reg_path),
-                   people=recipient.load_roster(), viewpoints=vps, config=Config(**cfg))
+                   people=recipient.load_roster(recipient.FICTIONAL), viewpoints=vps, config=Config(**cfg))
 
 
 def run(ctx):
@@ -145,5 +145,5 @@ def test_picked_up_after_two_sweeps_unseen(tmp_path):
     (["Wei Zhng", "OPS-1 / 109"], "Wei Zheng"), (["C. Dubois", "EXEC / 4O5"], "Charlotte Dubois"),
     (["J. Smith"], None), (["J. Smith", "FIN-1 / 118"], "Jo Smith"), (["Nobody Here"], None)])
 def test_recipient_matching(lines, want):
-    m = recipient.resolve(lines, recipient.load_roster())
+    m = recipient.resolve(lines, recipient.load_roster(recipient.FICTIONAL))
     assert (m.person.name if m.person else None) == want

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 ROSTER = Path(__file__).resolve().parent.parent / "packages" / "roster.json"
+FICTIONAL = ROSTER.with_name("roster-fictional.json")     # tests: deliberate name collisions
 MAILSTOP_RE = re.compile(r"\b([A-Z0]{2,4})(?:\s*-\s*([\dO]))?\s*/\s*([\dOIl]{3})\b")
 MIN_SCORE = 0.80     # best name similarity
 MIN_MARGIN = 0.06    # best minus runner-up, unless the mailstop decides

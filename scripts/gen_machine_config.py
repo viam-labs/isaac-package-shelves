@@ -215,6 +215,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                            "width": 1920, "height": 1080, "fov_deg": pc.get("fov_deg", 60.0)},
         })
     components += obstacle_components(cell)
+    # the mailroom's annotated view (mailroom/service_viam.py): what it found and read, live
+    components.append({"name": "mailroom-view", "api": "rdk:component:camera",
+                       "model": f"{CELL_NS}:mailroom-view", "attributes": {"mailroom": "mailroom"}})
     return {
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),

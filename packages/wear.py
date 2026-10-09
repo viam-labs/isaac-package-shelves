@@ -113,9 +113,21 @@ def degrade_label(img: Image.Image, rng: random.Random, level: float) -> Tuple[I
     if fade > 0.02:
         arr = 1 - (1 - arr) * (1 - fade)
         rec["fade"] = round(fade, 2)
-    # yellowed / grey paper
-    tint = np.array([1.0, rng.uniform(0.94, 1.0), rng.uniform(0.84, 1.0)]) if rng.random() < level else np.ones(3)
-    arr = arr * tint
+    # Paper is never white. Every label gets a paper tone (thermal stock is cream to grey);
+    # wear yellows it further and sometimes casts it (faded pink/blue thermal, sun-bleached).
+    tone = np.array([rng.uniform(0.84, 0.94), rng.uniform(0.81, 0.91), rng.uniform(0.70, 0.86)])
+    tone *= np.array([1.0, 1.0 - rng.uniform(0, 0.06) * level, 1.0 - rng.uniform(0, 0.16) * level])
+    if rng.random() < 0.35 * level:
+        cast = rng.choice([(1.0, 0.9, 0.93), (0.9, 0.95, 1.0), (1.0, 0.97, 0.85), (0.92, 0.92, 0.92)])
+        tone *= np.array(cast)
+        rec["cast"] = cast
+    arr = arr * tone
+    rec["paper"] = [round(float(v), 2) for v in tone]
+    # handling grime: a soft, uneven darkening over the whole label (hands, other boxes)
+    mott = np.asarray(Image.effect_noise((max(8, w // 40), max(8, h // 40)), 64)
+                      .resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(w / 30)),
+                      dtype=np.float32)[..., None] / 255.0
+    arr = arr * (1 - (0.06 + 0.16 * level) * (1 - mott))
     # dirt and coffee rings
     if rng.random() < 0.3 + 0.7 * level:
         m = np.asarray(_blob_mask(rng, w, h, rng.randint(1, 3 + int(5 * level)), 0.05, 0.35),
@@ -152,6 +164,27 @@ def degrade_label(img: Image.Image, rng: random.Random, level: float) -> Tuple[I
         pts = [(x, y + rng.uniform(-0.02, 0.02) * h) for x in np.linspace(0.1 * w, rng.uniform(0.4, 0.9) * w, 14)]
         d.line(pts, fill=rng.choice([(20, 30, 120, 220), (10, 10, 10, 220), (160, 20, 20, 220)]), width=max(4, w // 120))
         rec["scribble"] = True
+    # mailroom marks: a highlighter swipe, a marker tick or circled number, a smudged thumb
+    if rng.random() < 0.5 * level + 0.1:
+        y = rng.uniform(0.25, 0.7) * h
+        col = rng.choice([(250, 235, 60, 90), (120, 230, 120, 80), (250, 140, 190, 80), (120, 200, 250, 80)])
+        d.rectangle([rng.uniform(0.02, 0.2) * w, y, rng.uniform(0.5, 0.95) * w, y + rng.uniform(0.04, 0.08) * h], fill=col)
+        rec["highlighter"] = True
+    if rng.random() < 0.5 * level + 0.1:
+        ink = rng.choice([(10, 10, 10, 230), (20, 40, 150, 230), (170, 20, 20, 230), (20, 110, 40, 230)])
+        cx, cy, r = rng.uniform(0.6, 0.9) * w, rng.uniform(0.15, 0.85) * h, rng.uniform(0.05, 0.1) * w
+        if rng.random() < 0.5:
+            d.ellipse([cx - r, cy - r * 0.8, cx + r, cy + r * 0.8], outline=ink, width=max(5, w // 90))
+            d.text((cx - r * 0.4, cy - r * 0.5), str(rng.randint(1, 99)), fill=ink)
+        else:
+            d.line([(cx - r, cy), (cx - r * 0.3, cy + r * 0.7), (cx + r, cy - r)], fill=ink, width=max(6, w // 80))
+        rec["marker"] = True
+    if rng.random() < 0.4 * level:
+        m = _blob_mask(rng, w, h, 1, 0.04, 0.09).filter(ImageFilter.GaussianBlur(w / 80))
+        out = Image.composite(Image.new("RGB", (w, h), (70, 62, 55)), out,
+                              m.point(lambda v: int(v * rng.uniform(0.25, 0.45))))
+        d = ImageDraw.Draw(out, "RGBA")
+        rec["thumb"] = True
     # ink smear / missing print band (thermal head fault)
     if rng.random() < 0.3 * level:
         x = rng.uniform(0.1, 0.9) * w

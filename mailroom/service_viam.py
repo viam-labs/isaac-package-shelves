@@ -43,6 +43,7 @@ from .service import MailroomCore
 from .tree import Config
 
 DEFAULTS = {"arm": "arm", "gripper": "gripper", "motion": "motion", "camera": io.CAM}
+CORES: Dict[str, MailroomCore] = {}   # same module, same process: mailroom-view reads the core directly
 
 
 GT_PARTS = ("perception", "reader")
@@ -106,6 +107,7 @@ class Mailroom(Generic, EasyResource):
             # the running sweep holds the old clients: abort it (awaited off the sync path)
             asyncio.get_event_loop().create_task(self.core.stop({}, "reconfigured"))
         self.core.ground_truth = list(self.gt)
+        CORES[self.name] = self.core
 
     def _ports(self) -> Dict[str, Any]:
         d = self.deps
@@ -143,3 +145,58 @@ class Mailroom(Generic, EasyResource):
     async def close(self) -> None:
         if self.core is not None:
             await self.core.close("closed")
+
+
+class MailroomView(Camera, EasyResource):
+    """`build-on-viam-remote:package-shelf:mailroom-view`: the frame the mailroom tree last
+    used, annotated by the service (mailroom/annotate.py) with what it found and read, and
+    stamped with its age. A normal camera: it streams in the Viam app and the web app.
+
+    Attributes: mailroom (the mailroom service's name, default "mailroom")."""
+
+    MODEL: ClassVar[Model] = Model(ModelFamily("build-on-viam-remote", "package-shelf"), "mailroom-view")
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.source = "mailroom"
+        self._cache = (None, b"")
+
+    @classmethod
+    def new(cls, config, dependencies) -> Self:
+        instance = super().new(config, dependencies)
+        instance.reconfigure(config, dependencies)
+        return instance
+
+    @classmethod
+    def validate_config(cls, config) -> Tuple[Sequence[str], Sequence[str]]:
+        return [str(struct_to_dict(config.attributes).get("mailroom", "mailroom"))], []
+
+    def reconfigure(self, config, dependencies) -> None:
+        self.source = str(struct_to_dict(config.attributes).get("mailroom", "mailroom"))
+
+    def _jpeg(self) -> bytes:
+        import time as _t
+        from . import annotate
+        core = CORES.get(self.source)
+        if core is None or core.view is None:
+            key = ("empty", int(_t.time() // 5))
+            if self._cache[0] != key:
+                self._cache = (key, annotate.jpeg(annotate.placeholder("mailroom-view: no sweep yet - press Sweep")))
+            return self._cache[1]
+        age = _t.time() - core.view_t
+        key = (core.view_seq, int(age))
+        if self._cache[0] != key:          # the stream polls often; redraw once a second at most
+            self._cache = (key, annotate.jpeg(annotate.stamp_age(core.view, age)))
+        return self._cache[1]
+
+    async def get_images(self, *, filter_source_names=None, extra=None, timeout=None, **kwargs):
+        from viam.media.video import CameraMimeType, NamedImage
+        from viam.proto.common import ResponseMetadata
+        data = await asyncio.to_thread(self._jpeg)
+        return [NamedImage(self.name, data, CameraMimeType.JPEG)], ResponseMetadata()
+
+    async def get_point_cloud(self, *, extra=None, timeout=None, **kwargs):
+        raise NotImplementedError("mailroom-view has no point cloud")
+
+    async def get_properties(self, *, timeout=None, **kwargs):
+        return Camera.Properties(supports_pcd=False)

@@ -61,7 +61,7 @@ BAY_MM = 300.0
 SETTLE_S = 0.4
 HFOV_DEG = 90.0             # D455 colour lens, used when the camera reports no intrinsics
 SYMBOLS = ("Code128", "PDF417", "MaxiCode")   # carrier barcodes; anything else is ignored
-MAILSTOP_HINT = re.compile(r"[A-Z]{2,4}-?\d?\s*/\s*\d{3}")
+MAILSTOP_HINT = re.compile(r"[A-Z]{2,4}-?\d?\s*/\s*\d{3}|[A-Z]{2}\s*\d{5}\b")   # mailstop, or "NY 10571" (OCR often drops spaces)
 TRACKING_RE = re.compile(r"^[A-Z]{1,3}\d{10,22}$|^1Z[0-9A-Z]{16}$|^\d{12,22}$")
 
 
@@ -192,6 +192,30 @@ def world_state(boxes: List[dict]) -> Optional[WorldState]:
         Geometry(center=Pose(x=b["center"][0], y=b["center"][1], z=b["center"][2], o_x=0, o_y=0, o_z=1, theta=0),
                  box=RectangularPrism(dims_mm=Vector3(x=b["dims"][0], y=b["dims"][1], z=b["dims"][2])),
                  label=b["label"]) for b in boxes])])
+
+
+def project(frame: Frame, point) -> Optional[Tuple[float, float]]:
+    """World point (mm) to pixel in `frame`, with the same camera model as the ray casting
+    in Perception (level camera, square pixels). None when behind the camera."""
+    (eye, look), fx = frame.camera_pose
+    right = _unit(_cross(look, (0.0, 0.0, 1.0)))
+    down = _cross(look, right)
+    d = [point[i] - eye[i] for i in range(3)]
+    z = sum(d[i] * look[i] for i in range(3))
+    if z <= 1e-3:
+        return None
+    return (frame.image.width / 2 + fx * sum(d[i] * right[i] for i in range(3)) / z,
+            frame.image.height / 2 + fx * sum(d[i] * down[i] for i in range(3)) / z)
+
+
+def project_box(frame: Frame, corners) -> Optional[List[float]]:
+    pts = [project(frame, c) for c in corners]
+    if any(p is None for p in pts):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    W, H = frame.image.width, frame.image.height
+    box = [max(0.0, min(xs)), max(0.0, min(ys)), min(W - 1.0, max(xs)), min(H - 1.0, max(ys))]
+    return box if box[2] > box[0] and box[3] > box[1] else None
 
 
 class Mover:
@@ -346,7 +370,7 @@ class Perception:
             out.append(Candidate("", vp.shelf, level, int((mid[1] - d.y_min) // BAY_MM),
                                  [round(v, 1) for v in mid],
                                  [round(abs(tl[1] - br[1]), 1), round(abs(tl[2] - br[2]), 1)],
-                                 True, fingerprint=dhash(crop)))
+                                 True, fingerprint=dhash(crop), pixel_box=[x0, y0, x1, y1]))
         return out
 
 
@@ -384,14 +408,20 @@ class Reader:
     def _read(self, img) -> Reading:
         self._load()
         r = Reading()
-        for im in (img, img.resize((img.width * 2, img.height * 2))):
+        for scale, im in ((1, img), (2, img.resize((img.width * 2, img.height * 2)))):
             for s in zxingcpp.read_barcodes(im):
                 if s.format.name in SYMBOLS:
                     r.symbols.setdefault(s.format.name, [])
                     if s.text not in r.symbols[s.format.name]:
                         r.symbols[s.format.name].append(s.text)
+                        p = s.position
+                        xs = [p.top_left.x, p.top_right.x, p.bottom_left.x, p.bottom_right.x]
+                        ys = [p.top_left.y, p.top_right.y, p.bottom_left.y, p.bottom_right.y]
+                        r.marks.append({"box": [min(xs) / scale, min(ys) / scale, max(xs) / scale, max(ys) / scale],
+                                        "text": f"{s.format.name}: {s.text}", "kind": "barcode"})
         r.tracking = next((t for ts in r.symbols.values() for t in ts if TRACKING_RE.match(t)), "")
-        lines = self._lines(img)
+        lines, marks = self._lines(img)
+        r.marks.extend(marks)
         up = [l.upper() for l in lines]
         i = next((k for k, l in enumerate(up) if "SHIP TO" in l), None)
         if i is not None:
@@ -407,26 +437,38 @@ class Reader:
     def _lines(self, img) -> List[str]:
         """OCR lines in reading order. Labels on top of flat mail lie at any angle and the
         OCR only corrects 180 deg (and then returns the lines bottom-up), so try the four
-        quarter turns and keep the one whose layout reads right: SHIP TO found, and a
-        MAILSTOP line after it (else the most confident text)."""
-        best, best_score = [], -1.0
+        quarter turns and keep the one whose layout reads right: SHIP TO found, FROM (if read)
+        before it, and a mailstop or a state + ZIP line after it (else the most confident text)."""
+        best, best_score, best_marks = [], -1.0, []
+        W, H = img.size
         for k in range(4):
             im = img.rotate(90 * k, expand=True) if k else img
             res, _ = self.ocr(_np(im))
             rows = sorted(res or [], key=lambda x: (x[0][0][1], x[0][0][0]))
             lines = [t for _, t, _ in rows]
+
+            def back(x, y, k=k):        # a point in the turned image -> the original frame
+                return ((x, y), (W - 1 - y, x), (W - 1 - x, H - 1 - y), (y, H - 1 - x))[k]
+            marks = []
+            for quad, t, _ in rows:
+                pts = [back(x, y) for x, y in quad]
+                marks.append({"box": [min(p[0] for p in pts), min(p[1] for p in pts),
+                                      max(p[0] for p in pts), max(p[1] for p in pts)],
+                              "text": t[:28], "kind": "ocr"})
             up = [l.upper() for l in lines]
             score = sum(float(c) * len(t) for _, t, c in rows)
             ship = next((i for i, l in enumerate(up) if "SHIP" in l and "TO" in l), None)
             if ship is not None:
                 score += 1e6
-                if any("MAILSTOP" in l or MAILSTOP_HINT.search(l) for l in up[ship + 1:]):
+                frm = next((i for i, l in enumerate(up) if l.startswith("FROM")), None)
+                if (frm is None or frm < ship) and any("MAILSTOP" in l or MAILSTOP_HINT.search(l)
+                                                       for l in up[ship + 1:]):
                     score += 1e6
             if score > best_score:
-                best, best_score = lines, score
+                best, best_score, best_marks = lines, score, marks
             if score >= 2e6:
                 break
-        return best
+        return best, best_marks
 
     async def read(self, frame: Frame, c: Candidate) -> Reading:
         return await asyncio.to_thread(self._read, frame.image)
