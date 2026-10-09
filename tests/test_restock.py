@@ -39,3 +39,26 @@ def test_restock_runs_and_reports(layout, tmp_path, monkeypatch):
     assert result["layout"] == layout and result["count"] == len(result["packages"]) > 0
     assert (tmp_path / result["restock_id"] / "manifest.json").exists()
     assert all(m["settled_mm"] for m in result["packages"])
+
+
+def test_random_masses_are_set_seeded_and_in_range(tmp_path, monkeypatch):
+    monkeypatch.setattr(stocker, "LABEL_ROOT", tmp_path)
+    eng = FakeEngine()
+    sent = []
+    orig = eng.__call__
+
+    async def call(cmd):
+        if cmd["command"] == "set_masses":
+            sent.append(cmd["masses"])
+            return {"masses": {k: {"mass_kg": v} for k, v in cmd["masses"].items()}}
+        return await orig(cmd)
+    r1 = asyncio.run(stocker.restock(call, seed=5, count=10, settle_s=0.0, masses="random"))
+    pool = {s["name"]: s for s in stocker.load_pool()}
+    for m in r1["packages"]:
+        lo, hi = stocker.MASS_RANGES_KG[pool[m["slot"]]["kind"]]
+        assert lo <= m["mass_kg"] <= hi
+    assert sent and set(sent[0]) == {m["slot"] for m in r1["packages"]}
+    r2 = asyncio.run(stocker.restock(call, seed=5, count=10, settle_s=0.0, masses="random"))
+    assert [m["mass_kg"] for m in r1["packages"]] == [m["mass_kg"] for m in r2["packages"]]
+    r3 = asyncio.run(stocker.restock(call, seed=5, count=10, settle_s=0.0))
+    assert all(m["mass_kg"] == pool[m["slot"]]["mass_kg"] for m in r3["packages"])

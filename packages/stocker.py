@@ -40,6 +40,31 @@ YAW_JITTER_DEG = 5.0
 PARK_ORIGIN_MM = (-2600.0, -2400.0)   # behind the station, out of every camera's view
 
 
+# Test-time random weights (restock masses="random"), per kind, within the xArm6's 5 kg
+# payload less the AS1200's 0.61 kg. PLAN.md 4.1's ranges; the pool's own masses are the
+# default ("pool").
+MASS_RANGES_KG = {"small": (0.3, 1.5), "medium": (1.0, 3.0), "large": (2.0, 4.0),
+                  "envelope": (0.05, 0.25), "mailer": (0.1, 0.5)}
+
+
+def masses_for(placed: List[str], by_name: Dict[str, Dict[str, Any]], seed: int,
+               mode: str = "pool") -> Dict[str, float]:
+    """Each placed package's mass: the pool's, or ("random") drawn per kind from
+    MASS_RANGES_KG, seeded by the restock seed so a trial repeats."""
+    if mode not in ("pool", "random"):
+        raise ValueError(f"masses must be 'pool' or 'random', not {mode!r}")
+    rng = random.Random(seed * 104729 + 17)
+    out = {}
+    for name in placed:
+        slot = by_name[name]
+        if mode == "random":
+            lo, hi = MASS_RANGES_KG[slot["kind"]]
+            out[name] = round(rng.uniform(lo, hi), 3)
+        else:
+            out[name] = float(slot["mass_kg"])
+    return out
+
+
 def load_pool(path: Path = POOL_JSON) -> List[Dict[str, Any]]:
     return json.loads(path.read_text())["slots"]
 
@@ -464,7 +489,7 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
                   settle_s: float = 2.5, cell: Optional[spec.Cell] = None,
                   wear_scale: float = 1.0, layout: str = "tidy",
                   levels: Optional[List[int]] = None, kinds: Optional[List[str]] = None,
-                  sideways: bool = True) -> Dict[str, Any]:
+                  sideways: bool = True, masses: str = "pool") -> Dict[str, Any]:
     cell = cell or spec.load()
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
@@ -495,8 +520,15 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
         await do_command({"command": "set_textures", "textures": textures})
     _prune_old_restocks(keep=3)
 
-    # 2. park everything not used, then place the chosen ones
+    # 2. weigh them (test-time: the robot never reads this), park everything not used, then
+    #    place the chosen ones
     used = {p.slot for p in placements}
+    weights = masses_for([p.slot for p in placements], by_name, seed, masses)
+    if weights:
+        got = await do_command({"command": "set_masses", "masses": weights})
+        bad = {k: v for k, v in (got.get("masses") or {}).items() if v.get("error")}
+        if bad:
+            raise RuntimeError(f"set_masses failed: {bad}")
     parks = park_positions(pool)
     moves = [{"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True}
              for n in by_name if n not in used]
@@ -525,7 +557,9 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
     for m in manifest:
         m["attempts"] = attempts[m["slot"]]
         m["decals"] = dressing[m["slot"]]
+        m["mass_kg"] = weights.get(m["slot"])
     result = {"restock_id": restock_id, "seed": seed, "count": len(placements), "layout": layout,
+              "masses": masses,
               "label_dir": str(out_dir), "packages": manifest,
               "all_ok": all(m["ok"] for m in manifest)}
     (out_dir / "manifest.json").write_text(json.dumps(result, indent=1))

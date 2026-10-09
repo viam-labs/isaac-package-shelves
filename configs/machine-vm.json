@@ -621,7 +621,19 @@
               26.0
             ]
           }
-        ]
+        ],
+        "vacuum_model": {
+          "retained": {
+            "carton": 0.6,
+            "envelope": 0.85,
+            "mailer": 0.95
+          },
+          "friction": 0.5,
+          "max_angle_deg": 20,
+          "conform_mm": 6,
+          "reach_mm": 12,
+          "window_s": 0.1
+        }
       },
       "frame": {
         "parent": "arm",

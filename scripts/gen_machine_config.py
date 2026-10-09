@@ -182,6 +182,12 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "offset": [0.0, 0.0, tool_len_mm / 1000.0],
                 "vacuum_length_mm": cup_mm,
                 "extra_geometries": [cam_body],
+                # cups that seal and let go like cups (engine vacuum.py): the share of the
+                # rated -55 kPa each surface keeps is an assumption - corrugated board is
+                # porous, kraft paper less so, a poly mailer barely leaks
+                "vacuum_model": {"retained": {"carton": 0.6, "envelope": 0.85, "mailer": 0.95},
+                                 "friction": 0.5, "max_angle_deg": 20, "conform_mm": 6,
+                                 "reach_mm": 12, "window_s": 0.1},
             },
             # the cup face, as viam:ufactory:vacuum_gripper puts it
             "frame": {"parent": "arm", "translation": vec((0, 0, tool_len_mm))},

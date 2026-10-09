@@ -97,12 +97,12 @@ class Stocker(Generic, EasyResource):
             self.logger.exception("restock on start failed")
 
     async def _restock(self, seed, count, shelves, wear=None, layout="tidy", levels=None,
-                       kinds=None, sideways=True):
+                       kinds=None, sideways=True, masses="pool"):
         async with self._lock:
             self._last = await stocker.restock(self._world.do_command, seed, count, shelves,
                                                wear_scale=self._wear if wear is None else wear,
                                                layout=layout, levels=levels, kinds=kinds,
-                                               sideways=sideways)
+                                               sideways=sideways, masses=masses)
             self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
                              self._last["count"], self._last["all_ok"])
             return self._last
@@ -119,7 +119,8 @@ class Stocker(Generic, EasyResource):
                                        str(command.get("layout", "tidy")),
                                        [int(l) for l in command.get("levels") or []] or None,
                                        [str(k) for k in command.get("kinds") or []] or None,
-                                       bool(command.get("sideways", True)))
+                                       bool(command.get("sideways", True)),
+                                       str(command.get("masses", "pool")))
         if cmd == "manifest":
             return self._last or {"packages": []}
         if cmd == "obstacles":
