@@ -215,3 +215,29 @@ def depth_at(frame, box: Vec) -> Optional[np.ndarray]:
     """The median world point of the depth inside `box` (a package seen without its label)."""
     pts = points_in_box(frame, box, shrink=0.3)
     return np.median(pts, axis=0) if len(pts) >= 6 else None
+
+
+def package_from_depth(frame, box: Vec, deck_top_mm: float, front_x_mm: float):
+    """What the survey's depth says about a package seen without its label: its front face
+    (the face toward the arm: the points nearest the arm in the box, within 25 mm of the
+    nearest), that face's width and height (height from the deck up), and its depth front
+    to back when the camera saw its top (points within 15 mm of the top, furthest back).
+    None without depth or points."""
+    pts = points_in_box(frame, box, shrink=0.05, step=2)
+    if len(pts) < 20:
+        return None
+    pts = pts[pts[:, 2] > deck_top_mm + 5]                        # off the deck
+    pts = pts[pts[:, 0] > front_x_mm - 80]                        # on the shelf, not before it
+    if len(pts) < 20:
+        return None
+    x0 = float(np.percentile(pts[:, 0], 3))
+    face = pts[pts[:, 0] <= x0 + 25]
+    if len(face) < 10:
+        return None
+    y_lo, y_hi = np.percentile(face[:, 1], [2, 98])
+    top = float(np.percentile(pts[:, 2], 98))
+    h = top - deck_top_mm
+    topf = pts[pts[:, 2] >= top - 15]
+    depth = float(np.percentile(topf[:, 0], 98) - x0) if len(topf) >= 10 else None
+    return {"front_x": x0, "y": float((y_lo + y_hi) / 2), "width": float(y_hi - y_lo),
+            "height": h, "depth": depth if depth and depth > 30 else None}

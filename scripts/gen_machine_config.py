@@ -284,6 +284,13 @@ def build(cell: spec.Cell, mock: bool) -> dict:
              "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5],
                             **({"labels_vision": "labels-vision", "packages_vision": "packages-vision"}
                                if VISION_VERSION else {}),
+                            # pick-and-turn: packages whose label faces away are turned in
+                            # front of the inspection camera
+                            **({"inspect": {"camera": "inspect-cam",
+                                            "spot_mm": cell.extras["inspect"]["spot_mm"],
+                                            "camera_eye_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["position"]],
+                                            "camera_target_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["target"]]}}
+                               if cell.extras.get("inspect") else {}),
                             **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}},
         ] + vision_services(),
         **({"packages": [{"name": f"package-shelf-{m}", "package": f"{ORG_ID}/package-shelf-{m}",

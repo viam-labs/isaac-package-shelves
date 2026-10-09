@@ -26,9 +26,24 @@ class Perception(Protocol):
 class Reader(Protocol):
     async def read(self, frame: Frame, c: Candidate) -> Reading: ...
 
+    async def read_all(self, frame: Frame) -> List[Reading]:
+        """Every label-like region in a frame where nothing says which package is meant (the
+        inspection camera): each detected label, then the whole frame."""
+
 
 class Gripper(Protocol):
     async def is_holding(self) -> bool: ...
+
+
+class Handler(Protocol):
+    """Pick-and-turn: draw a package whose label isn't visible off the shelf, show its faces
+    to the inspection camera, put it back where it was. Each call fails with a reason code
+    (model.TOO_SMALL, TOO_DEEP, TOO_HEAVY, NO_GRIP, DROPPED, UNREACHABLE, PUT_BACK_FAILED)."""
+    async def pick(self, c: Candidate) -> Outcome: ...
+    def views(self) -> List[str]: ...
+    async def show(self, view: str) -> Outcome: ...
+    async def capture(self) -> Frame: ...
+    async def put_back(self, c: Candidate) -> Outcome: ...
 
 
 class Notifier(Protocol):

@@ -37,7 +37,8 @@ from py_trees.common import Status
 
 from . import recipient as rcp
 from .bt import AsyncAction, Check, Cursor, Gate
-from .model import (HOLDING, LOW_CONFIDENCE, NOT_VISIBLE, NOTIFY_FAILED, UNREACHABLE,
+from .model import (DROPPED, HOLDING, LOW_CONFIDENCE, NO_GRIP, NOT_TURNABLE, NOT_VISIBLE,
+                    NOTIFY_FAILED, PUT_BACK_FAILED, TOO_DEEP, TOO_HEAVY, TOO_SMALL, UNREACHABLE,
                     UNREADABLE, Candidate, Outcome, Reading, Viewpoint)
 from .registry import Registry, key_for
 
@@ -68,6 +69,7 @@ class Context:
     on_event: Optional[object] = None            # callable(rec): the service's event log
     on_view: Optional[object] = None             # callable(PIL image): the mailroom-view camera
     close: Optional[dict] = None                 # the current close view (image, header, marks)
+    handler: Optional[object] = None             # pick-and-turn (ports.Handler); None: not enabled
     gate: Gate = field(default_factory=Gate)
     root: Optional[object] = None                # the built tree, while a sweep runs
     running: Optional[object] = None             # the action whose task is in flight
@@ -78,6 +80,7 @@ class Context:
     candidates: List[Candidate] = field(default_factory=list)
     taken: set = field(default_factory=set)
     current: Optional[Candidate] = None
+    turned: bool = False                         # the current package was read by turning it
     reading: Optional[Reading] = None
     match: Optional[rcp.Match] = None
     key: str = ""
@@ -228,6 +231,70 @@ class ReadLabel(AsyncAction):
         return Outcome(True, evidence=ev)
 
 
+class PickPackage(AsyncAction):
+    """Draw the package off the shelf by its front face (the face the survey saw, which
+    carries no label). Fails with the handler's reason: too small, too deep, too heavy for its
+    face, no seal, out of reach."""
+    timeout_s = 300.0
+
+    async def run(self) -> Outcome:
+        c = self.ctx.current
+        self.ctx.show_outcome(f"picking {c.id} to turn it: no label on the face it shows", (220, 220, 220))
+        out = await self.ctx.handler.pick(c)
+        if not out.ok:
+            self.ctx.show_outcome(f"not picked: {out.reason}", (255, 180, 60))
+            return Outcome(False, out.reason or NO_GRIP, out.evidence)
+        self.ctx.turned = True
+        return out
+
+
+class ReadHeld(AsyncAction):
+    """Turn the held package in front of the inspection camera, view by view, and read every
+    label-like thing in each frame until one names someone on the roster. Ends ok whether or
+    not it found one (the package must go back either way); a drop fails it."""
+    timeout_s = 600.0
+
+    async def run(self) -> Outcome:
+        h, c = self.ctx.handler, self.ctx.current
+        tried, best = [], None
+        for view in h.views():
+            out = await h.show(view)
+            if not out.ok:
+                if out.reason == DROPPED:
+                    return Outcome(False, DROPPED, {"view": view, **out.evidence})
+                tried.append(f"{view}: {out.reason}")
+                continue
+            frame = await h.capture()
+            for r in await self.ctx.reader.read_all(frame):
+                m = rcp.resolve(r.ship_to, self.ctx.people) if r.ship_to else None
+                if m is not None and m.person is not None:
+                    self.ctx.reading, self.ctx.match = r, m
+                    self.ctx.close = {"image": frame.image, "marks": list(r.marks),
+                                      "header": [f"READ (held)  {c.id}  ({self.ctx.where(c)})",
+                                                 f"turned in front of the inspection camera: {view}",
+                                                 f"SHIP TO: {' / '.join(x[:24] for x in r.ship_to[:2])}"]}
+                    self.ctx.show_outcome(f"-> {m.person.name}  ({m.reason}, {m.score:.2f})", (120, 230, 140))
+                    return Outcome(True, evidence={"view": view, "tracking": r.tracking,
+                                                   "recipient": m.person.id, "tried": tried})
+                if best is None or (r.ship_to and not best.ship_to) or (r.tracking and not best.tracking):
+                    best = r
+            tried.append(view)
+        self.ctx.reading = best
+        c.reason = LOW_CONFIDENCE if best is not None and best.ship_to else UNREADABLE
+        return Outcome(True, evidence={"found": False, "tried": tried, "reason": c.reason})
+
+
+class PutBack(AsyncAction):
+    """Return the package to where it was, the way it came out."""
+    timeout_s = 300.0
+
+    async def run(self) -> Outcome:
+        out = await self.ctx.handler.put_back(self.ctx.current)
+        if not out.ok:
+            return Outcome(False, out.reason or PUT_BACK_FAILED, out.evidence)
+        return out
+
+
 class Resolve(AsyncAction):
     async def run(self) -> Outcome:
         m = rcp.resolve(self.ctx.reading.ship_to, self.ctx.people) if self.ctx.reading.ship_to else None
@@ -260,10 +327,18 @@ class AlreadyNotified(AsyncAction):
         return Outcome(True, evidence={"key": self.ctx.key, "level": c.level, "position_mm": c.position_mm})
 
 
+class DeliverKey(AsyncAction):
+    """The registry key for a package read by turning (Resolve's job on the in-place path)."""
+    async def run(self) -> Outcome:
+        r, m = self.ctx.reading, self.ctx.match
+        self.ctx.key = key_for(r.tracking if r else "", m.person.id, self.ctx.current)
+        return Outcome(True, evidence={"key": self.ctx.key})
+
+
 class Notify(AsyncAction):
     async def run(self) -> Outcome:
         c, r, p = self.ctx.current, self.ctx.reading, self.ctx.match.person
-        lines = [f":package: Package for *{p.name}* ({p.mailstop})"]
+        lines = [f":package: Package for *{p.name}*" + (f" ({p.mailstop})" if p.mailstop else "")]
         if r.carrier or r.tracking:
             lines.append(f"{r.carrier} {r.tracking}".strip())
         lines.append(f"Location: {self.ctx.where(c)}")
@@ -271,7 +346,8 @@ class Notify(AsyncAction):
             await self.ctx.notifier.post("\n".join(lines))
         except Exception as e:  # noqa: BLE001
             return Outcome(False, NOTIFY_FAILED, {"error": str(e)[:200]})
-        self.ctx.registry.mark_notified(self.ctx.key, c, p.id, p.name, r.tracking)
+        self.ctx.registry.mark_notified(self.ctx.key, c, p.id, p.name, r.tracking,
+                                        label_hidden=self.ctx.turned)
         self.ctx.show_outcome(f"Slack (dry run): package for {p.name}", (120, 230, 140))
         self.ctx.seen_keys.add(self.ctx.key)
         self.ctx.stats["notified"] += 1
@@ -286,7 +362,13 @@ class Escalate(AsyncAction):
     TEXT = {NOT_VISIBLE: "no shipping label visible (needs turning; manipulation not enabled)",
             UNREADABLE: "label seen but nothing could be read",
             LOW_CONFIDENCE: "label read but the recipient isn't certain",
-            NOTIFY_FAILED: "recipient found but the Slack post failed"}
+            NOTIFY_FAILED: "recipient found but the Slack post failed",
+            TOO_SMALL: "no shipping label visible, and too small for the gripper to turn it",
+            TOO_DEEP: "no shipping label visible, and too deep to draw off the shelf from here",
+            TOO_HEAVY: "no shipping label visible, and too heavy to hold by its face",
+            NO_GRIP: "no shipping label visible, and the gripper couldn't seal on it",
+            DROPPED: "DROPPED while turning it - please check the shelf and the floor",
+            PUT_BACK_FAILED: "turned to read it but couldn't put it back - it may be out of place"}
 
     async def run(self) -> Outcome:
         c = self.ctx.current
@@ -364,6 +446,17 @@ def describe(item) -> str:
 
 def _bind_candidate(ctx: Context, c) -> None:
     ctx.current, ctx.reading, ctx.match, ctx.key, ctx.close = c, None, None, "", None
+    ctx.turned = False
+
+
+def _turnable(ctx: Context) -> bool:
+    """Worth picking: its label isn't visible, a handler is configured, and an earlier sweep
+    didn't already find it can't be turned (that is posted once and not retried)."""
+    c = ctx.current
+    if ctx.handler is None or c.label_visible or c.reason not in ("", NOT_VISIBLE):
+        return False
+    e = ctx.registry.entries.get(ctx.registry.place_key(c))
+    return not (e and e.reason in NOT_TURNABLE)
 
 
 def build(ctx: Context) -> py_trees.behaviour.Behaviour:
@@ -377,7 +470,12 @@ def build(ctx: Context) -> py_trees.behaviour.Behaviour:
                Check(ctx, "LabelVisible", lambda c: c.current.label_visible, NOT_VISIBLE),
                LookAtLabel(ctx), ReadLabel(ctx), Resolve(ctx),
                sel("deliver", AlreadyNotified(ctx), Notify(ctx)))
-    handle = Cursor(ctx, "Handle", sel("one package", IsKnown(ctx), read, Escalate(ctx)),
+    turn = seq("pick and turn",
+               Check(ctx, "Turnable", _turnable),
+               PickPackage(ctx), ReadHeld(ctx), PutBack(ctx),
+               Check(ctx, "Resolved", lambda c: c.match is not None and c.match.person is not None),
+               DeliverKey(ctx), sel("deliver", AlreadyNotified(ctx), Notify(ctx)))
+    handle = Cursor(ctx, "Handle", sel("one package", IsKnown(ctx), read, turn, Escalate(ctx)),
                     _next_candidate, _bind_candidate)
     return seq("sweep", Cleanup(ctx), survey, handle, EndSweep(ctx))
 

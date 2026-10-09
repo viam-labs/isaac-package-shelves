@@ -48,7 +48,7 @@ SHELF_FRONT_X_MM = 450.0
 DECK3_MM = 900.0
 TABLE_TOP_MM = 750.0
 LEVEL_GAP_MM = 410.0
-PAN_MM = 30.0
+PAN_MM = 75.0       # the deck boxes in the frame system are 75 mm thick
 # how far back the cups reach with the tool horizontal, by height (measured: .scratch/eval/reach.py)
 REACH = [(980.0, 400.0), (1060.0, 350.0), (1140.0, 200.0), (1380.0, 150.0)]
 
@@ -202,14 +202,22 @@ async def main():
         rear = x_pull + depth
         if not await line((face[0] - 5, face[1], face[2] + 10), ax, roll, "unstick"):
             return
+        vac = await grip.do_command({"command": "vacuum"})
+        step("unstick", vac.get("phase") == "holding", margin=vac.get("margin"), load=vac.get("load"),
+             mass=vac.get("mass_kg"), com=vac.get("com_local_m"))
         if not await line((face[0] - 40, face[1], z_pull), ax, roll, "rise"):
             return
+        vac = await grip.do_command({"command": "vacuum"})
+        step("rise", vac.get("phase") == "holding", margin=vac.get("margin"), phase=vac.get("phase"), released_by=vac.get("released_by"))
         if not await line((x_pull, face[1], z_pull), ax, roll, "pull_out"):
             return
         vac = await grip.do_command({"command": "vacuum"})
         step("pull_out", vac.get("phase") == "holding", margin=vac.get("margin"), phase=vac.get("phase"),
              cup_x=round(x_pull), rear_x=round(rear), clear=rear < SHELF_FRONT_X_MM)
         if vac.get("phase") != "holding":
+            pz = (await world.do_command({"command": "prop_poses", "names": [a.prop]}))["props"][a.prop]
+            step("released", False, vacuum={k: vac.get(k) for k in ("released_by", "load", "margin_at_release", "t", "mass_kg", "com_local_m", "body")},
+                 prop_mm=[round(v) for v in pz["position_mm"]])
             return
 
         # from here on the planner knows the carton: a box on the cups, so a free move doesn't

@@ -63,6 +63,8 @@ def required_deps(attrs: Dict[str, Any]) -> Tuple[List[str], List[str]]:
     req = [str(attrs.get(k, v)) for k, v in DEFAULTS.items()]
     if ground_truth_parts(attrs):
         req.append(str(attrs.get("stocker", "stocker")))
+    if attrs.get("inspect"):
+        req.append(str(attrs["inspect"].get("camera", "inspect-cam")))
     opt = [str(attrs[k]) for k in ("labels_vision", "packages_vision") if attrs.get(k)]
     return req, opt
 
@@ -95,6 +97,12 @@ class Mailroom(Generic, EasyResource):
         self.deps = {"arm": g(Arm, "arm"), "gripper": g(Gripper, "gripper"),
                      "motion": g(Motion, "motion"), "camera": g(Camera, "camera"),
                      "labels": opt("labels_vision"), "packages": opt("packages_vision")}
+        ins = a.get("inspect")
+        self.station = None
+        if ins:     # pick-and-turn: the inspection station, its camera a dependency
+            self.deps["inspect_cam"] = dependencies[Camera.get_resource_name(str(ins.get("camera", "inspect-cam")))]
+            self.station = io.Station(tuple(ins["spot_mm"]), tuple(ins["camera_eye_mm"]),
+                                      tuple(ins["camera_target_mm"]))
         self.gt = ground_truth_parts(a)
         if self.gt:
             self.deps["stocker"] = dependencies[Generic.get_resource_name(str(a.get("stocker", "stocker")))]
@@ -118,8 +126,12 @@ class Mailroom(Generic, EasyResource):
             perception = gt.GroundTruthPerception(gt.Manifest(d["stocker"]), self._decks or [])
             if "reader" in self.gt:
                 reader = gt.GroundTruthReader(perception)
-        return dict(mover=mover, camera=io.Camera(d["camera"], mover), perception=perception,
-                    reader=reader, gripper=io.Gripper(d["gripper"]))
+        out = dict(mover=mover, camera=io.Camera(d["camera"], mover), perception=perception,
+                   reader=reader, gripper=io.Gripper(d["gripper"]))
+        if self.station is not None:
+            out["handler"] = io.Handler(d["motion"], d["gripper"], d["inspect_cam"], mover,
+                                        self._decks or [], self.station)
+        return out
 
     async def _viewpoints(self, levels: Optional[List[int]]):
         if self._decks is None:

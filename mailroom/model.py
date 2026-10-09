@@ -13,6 +13,14 @@ LOW_CONFIDENCE = "low_confidence"    # text read, recipient not matched with con
 HOLDING = "holding"                  # the gripper holds something it shouldn't
 NOTIFY_FAILED = "notify_failed"
 ERROR = "error"
+# pick-and-turn (the manipulation branch)
+TOO_SMALL = "too_small"              # no face the cups fit on
+TOO_DEEP = "too_deep"                # can't be drawn clear of the shelf from this station
+TOO_HEAVY = "too_heavy"              # the grip's margin was too thin once it took the weight
+NO_GRIP = "no_grip"                  # no cup sealed
+DROPPED = "dropped"                  # let go while carrying: someone must look
+PUT_BACK_FAILED = "put_back_failed"  # read (or not) but couldn't be returned to its place
+NOT_TURNABLE = (TOO_SMALL, TOO_DEEP, TOO_HEAVY, NO_GRIP)   # retrying won't help
 
 
 @dataclass
@@ -54,6 +62,7 @@ class Candidate:
     reason: str = ""                         # why it wasn't handled, if it wasn't
     stale: bool = False
     pixel_box: Optional[List[float]] = None  # where it was in the frame that found it (overlay)
+    depth_mm: Optional[float] = None         # front to back, when the survey saw its top
 
 
 @dataclass

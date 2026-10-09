@@ -32,6 +32,8 @@ class FakePackage:
     read: str = "ok"
     size_mm: List[float] = field(default_factory=lambda: [300.0, 200.0])
     fingerprint: str = ""
+    label_side: str = "front"            # where the label is when it isn't visible: side_0 .. back
+    pick: str = "ok"                     # ok | too_small | too_deep | too_heavy | no_grip | drop
 
     def __post_init__(self):
         self.fingerprint = self.fingerprint or hashlib.sha1(self.id.encode()).hexdigest()[:16]
@@ -121,6 +123,67 @@ class FakeReader:
                        ship_to=[name] + ([p.mailstop] if p.read == "ok" else []))
 
 
+class FakeHandler:
+    """Pick-and-turn on the fake shelf: a package shows its label in the view named by its
+    label_side; pick outcomes as the package says."""
+    VIEWS = ["side_90", "side_0", "side_270", "side_180", "back"]
+
+    def __init__(self, w: FakeWorld):
+        self.w = w
+        self.held: Optional[FakePackage] = None
+        self.view: Optional[str] = None
+        self.picks = 0
+        self.put_backs = 0
+
+    def _pkg(self, c: Candidate) -> Optional[FakePackage]:
+        return next((p for p in self.w.packages if p.level == c.level and abs(p.y_mm - c.position_mm[1]) < 1), None)
+
+    async def pick(self, c: Candidate) -> Outcome:
+        await asyncio.sleep(self.w.move_s)
+        p = self._pkg(c)
+        self.picks += 1
+        if p is None:
+            return Outcome(False, "no_grip")
+        if p.pick in ("too_small", "too_deep", "too_heavy", "no_grip"):
+            return Outcome(False, p.pick)
+        self.held, self.w.holding = p, True
+        return Outcome(True)
+
+    def views(self) -> List[str]:
+        return list(self.VIEWS)
+
+    async def show(self, view: str) -> Outcome:
+        if self.held is None:
+            return Outcome(False, "dropped")
+        if self.held.pick == "drop" and view == "side_0":
+            self.held, self.w.holding = None, False
+            return Outcome(False, "dropped")
+        self.view = view
+        return Outcome(True)
+
+    async def capture(self) -> Frame:
+        return Frame(image=None, viewpoint=None, camera_pose=("inspect", self.view))
+
+    async def put_back(self, c: Candidate) -> Outcome:
+        if self.held is None:
+            return Outcome(False, "dropped")
+        self.held, self.w.holding = None, False
+        self.put_backs += 1
+        return Outcome(True)
+
+
+def _fake_read_all(w: FakeWorld, handler: "FakeHandler"):
+    async def read_all(frame: Frame) -> List[Reading]:
+        p = handler.held
+        if p is None or frame.camera_pose != ("inspect", p.label_side) or p.read == "nothing":
+            return [Reading()]
+        if p.read == "tracking_only":
+            return [Reading(tracking=p.tracking)]
+        name = p.recipient if p.read == "ok" else p.recipient[:1] + "."
+        return [Reading(tracking=p.tracking, ship_to=[name] + ([p.mailstop] if p.read == "ok" else []))]
+    return read_all
+
+
 class FakeGripper:
     def __init__(self, w: FakeWorld):
         self.w = w
@@ -140,6 +203,11 @@ class FakeNotifier:
         self.w.posts.append(text)
 
 
-def ports(w: FakeWorld) -> Dict[str, object]:
-    return dict(mover=FakeMover(w), camera=FakeCamera(w), perception=FakePerception(w),
-                reader=FakeReader(w), gripper=FakeGripper(w), notifier=FakeNotifier(w))
+def ports(w: FakeWorld, handler: bool = False) -> Dict[str, object]:
+    out = dict(mover=FakeMover(w), camera=FakeCamera(w), perception=FakePerception(w),
+               reader=FakeReader(w), gripper=FakeGripper(w), notifier=FakeNotifier(w))
+    if handler:
+        h = FakeHandler(w)
+        out["handler"] = h
+        out["reader"].read_all = _fake_read_all(w, h)
+    return out

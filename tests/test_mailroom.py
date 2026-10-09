@@ -164,3 +164,59 @@ def test_same_person_same_spot_read_two_ways_is_one_package(tmp_path):
     assert reg.notified_near(b, "v01", 200.0) is None          # someone else's package there
     far = Candidate("c", "shelf-a", 4, 1, [600.0, 150.0, 1340.0], [100.0, 150.0], True)
     assert reg.notified_near(far, "v02", 200.0) is None
+
+
+# --- pick and turn (FakeHandler) ------------------------------------------------------------
+
+def make_turning(world, reg_path):
+    vps = world.viewpoints("shelf-a", (3, 4), (-300.0, 300.0), Z.get)
+    return Context(**fakes.ports(world, handler=True), registry=Registry(reg_path),
+                   people=recipient.load_roster(recipient.FICTIONAL), viewpoints=vps)
+
+
+def hidden(**kw):
+    return fakes.FakePackage("d", "shelf-a", 4, 350, Z[4], "Jo Smith", "FIN-1 / 118", "SL4",
+                             label_visible=False, **kw)
+
+
+def test_a_hidden_label_is_read_by_turning_put_back_and_not_turned_again(tmp_path):
+    w = fakes.FakeWorld([hidden(label_side="side_0")])
+    ctx = make_turning(w, tmp_path / "r.json")
+    assert run(ctx) == Status.SUCCESS
+    h = ctx.handler
+    assert [n for n in notices(w) if "Jo Smith" in n] and h.picks == 1 and h.put_backs == 1
+    assert not w.holding
+    e = next(iter(ctx.registry.entries.values()))
+    assert e.status == "notified" and e.label_hidden
+    ctx2 = make_turning(w, tmp_path / "r.json")
+    ctx2.handler = h
+    assert run(ctx2) == Status.SUCCESS
+    assert h.picks == 1 and ctx2.stats["known"] == 1 and len(notices(w)) == 1
+
+
+@pytest.mark.parametrize("why", ["too_heavy", "too_deep", "too_small", "no_grip"])
+def test_a_package_that_cannot_be_turned_is_posted_once_and_not_retried(tmp_path, why):
+    w = fakes.FakeWorld([hidden(pick=why)])
+    ctx = make_turning(w, tmp_path / "r.json")
+    run(ctx)
+    assert ctx.stats[f"escalated_{why}"] == 1 and len(w.posts) == 2      # escalation + summary
+    ctx2 = make_turning(w, tmp_path / "r.json")
+    ctx2.handler = ctx.handler
+    run(ctx2)
+    assert ctx.handler.picks == 1 and len(w.posts) == 3                 # just the summary
+
+
+def test_a_drop_is_escalated_and_nothing_is_held(tmp_path):
+    w = fakes.FakeWorld([hidden(pick="drop", label_side="back")])
+    ctx = make_turning(w, tmp_path / "r.json")
+    run(ctx)
+    assert ctx.stats["escalated_dropped"] == 1 and not w.holding and ctx.handler.put_backs == 0
+    assert any("DROPPED" in p for p in w.posts)
+
+
+def test_no_label_on_any_side_is_put_back_and_escalated(tmp_path):
+    w = fakes.FakeWorld([hidden(label_side="bottom")])
+    ctx = make_turning(w, tmp_path / "r.json")
+    run(ctx)
+    assert ctx.handler.put_backs == 1 and not w.holding
+    assert ctx.stats["escalated_unreadable"] == 1 and not notices(w)

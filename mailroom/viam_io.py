@@ -53,6 +53,7 @@ from .fingerprint import dhash  # noqa: E402
 from .model import UNREACHABLE, Candidate, Frame, Outcome, Reading, Viewpoint  # noqa: E402
 
 CAM = "wrist-cam"
+GRIPPER = "gripper"
 CAM_THETA = -90.0           # measured (label_read.py): keeps the wrist image upright
 SURVEY_STANDOFF_MM = 300.0  # G3: scan poses at 250-350 mm
 LOOK_ABOVE_DECK_MM = 330.0     # eye height above the deck: over the packages, looking down
@@ -93,6 +94,7 @@ class Deck:
     front_x: float          # world x of the shelf front (shelves facing the arm, -x)
     y_min: float
     y_max: float
+    thickness: float = 75.0  # the deck box's height: the next level's underside is top_z - thickness
 
 
 def _yaw(frame) -> float:
@@ -123,7 +125,7 @@ async def decks(robot: RobotClient, shelf: str) -> List[Deck]:
         ay = (-s, c)                              # local y in world
         xs = [cx + ax[0] * a + ay[0] * b for a in (-half_w, half_w) for b in (-half_d, half_d)]
         ys = [cy + ax[1] * a + ay[1] * b for a in (-half_w, half_w) for b in (-half_d, half_d)]
-        out.append(Deck(shelf, int(m.group(1)), sp.z + lp.z + box.z / 2, min(xs), min(ys), max(ys)))
+        out.append(Deck(shelf, int(m.group(1)), sp.z + lp.z + box.z / 2, min(xs), min(ys), max(ys), box.z))
     return sorted(out, key=lambda d: d.level)
 
 
@@ -430,9 +432,17 @@ class Perception:
             if where is None:
                 continue
             level, d = where
-            out.append(Candidate("", vp.shelf, level, int((p[1] - d.y_min) // BAY_MM),
-                                 [round(float(v), 1) for v in p], [0.0, 0.0], False,
-                                 pixel_box=[x0, y0, x1, y1]))
+            # its front face, size and (if the top was seen) depth: what a pick plans from
+            got = geo.package_from_depth(frame, (x0, y0, x1, y1), d.top_z, d.front_x)
+            if got:
+                pos = [got["front_x"], got["y"], d.top_z + got["height"] / 2]
+                size, depth = [got["width"], got["height"]], got["depth"]
+            else:
+                pos, size, depth = [float(v) for v in p], [0.0, 0.0], None
+            out.append(Candidate("", vp.shelf, level, int((pos[1] - d.y_min) // BAY_MM),
+                                 [round(float(v), 1) for v in pos], [round(v, 1) for v in size], False,
+                                 pixel_box=[x0, y0, x1, y1],
+                                 depth_mm=round(depth, 1) if depth else None))
         return out
 
 
@@ -626,6 +636,23 @@ class Reader:
         box, others = await self._regions(frame, c)
         return await asyncio.to_thread(self._read_region, frame, box, others)
 
+    async def read_all(self, frame: Frame) -> List[Reading]:
+        """The inspection camera's frame (ports.Reader.read_all): the best three label boxes
+        (down to 0.2 confidence: the labels model is unsure of labels this close and square
+        on), then the whole frame. The caller keeps the first that names someone."""
+        boxes, others = [], []
+        if self.labels:
+            dets = list(await self.labels.get_detections(_viam(frame.image)))
+            boxes = [(d.x_min, d.y_min, d.x_max, d.y_max) for d in
+                     sorted((d for d in dets if d.class_name == "shipping_label" and d.confidence >= 0.2),
+                            key=lambda d: -d.confidence)[:3]]
+            others = [(d.x_min, d.y_min, d.x_max, d.y_max) for d in dets
+                      if d.class_name == "other_label" and d.confidence >= 0.4]
+        out = []
+        for b in boxes + [None]:
+            out.append(await asyncio.to_thread(self._read_region, frame, b, others if b else []))
+        return out
+
 
 def _level_text(im, ocr):
     """`im` turned so its text runs level (to the nearest quarter turn, which _lines tries),
@@ -711,3 +738,211 @@ def ports_from_robot(robot: RobotClient, dks: List[Deck], labels: str = "", pack
                 perception=Perception(dks, VisionClient.from_robot(robot, labels) if labels else None,
                                       VisionClient.from_robot(robot, packages) if packages else None),
                 reader=Reader(VisionClient.from_robot(robot, labels) if labels else None), gripper=Gripper(ViamGripper.from_robot(robot, gripper)))
+
+
+# --- pick and turn ---------------------------------------------------------------------------
+
+# How far back the cups reach with the tool horizontal, by height (world mm, this station:
+# arm base 450 mm from the shelf front; measured, .scratch/eval/reach.py). The arm folds
+# better higher up, so a package is drawn out rising.
+REACH_X_BY_Z = [(980.0, 400.0), (1060.0, 350.0), (1140.0, 200.0), (1380.0, 150.0)]
+CUPS_MM = (91.6, 122.5)        # the AS1200's cup base: across, along its long side
+HEAVY_MARGIN = 1.3             # below this once the weight is on the cups, set it back down
+
+
+def reach_x(z: float) -> float:
+    if z <= REACH_X_BY_Z[0][0]:
+        return REACH_X_BY_Z[0][1]
+    for (z0, x0), (z1, x1) in zip(REACH_X_BY_Z, REACH_X_BY_Z[1:]):
+        if z <= z1:
+            return x0 + (x1 - x0) * (z - z0) / (z1 - z0)
+    return REACH_X_BY_Z[-1][1]
+
+
+@dataclass
+class Station:
+    """The inspection station (configs/cell.json extras.inspect): where the held package is
+    shown, and the fixed camera's pose."""
+    spot_mm: Tuple[float, float, float]
+    camera_eye_mm: Tuple[float, float, float]
+    camera_target_mm: Tuple[float, float, float]
+    offset_mm: float = 125.0        # cups this far before the spot, so the package is centred on it
+
+
+class Handler:
+    """Pick-and-turn on the real cell (ports.Handler): the front face, the cups' long side
+    vertical when the face is tall enough; lifted and drawn out rising to the reach limit;
+    shown to the inspection camera at four rolls and back on; returned the way it came.
+    In the bay every move is straight (segmented, then orientation-held); out of it the
+    planner knows the held package. probes/pick_turn.py is the same sequence, measured."""
+
+    def __init__(self, motion, gripper, camera, mover: "Mover", dks: List["Deck"], station: Station):
+        self.motion, self.gripper, self.cam, self.mover = motion, gripper, camera, mover
+        self.dks = {(d.shelf, d.level): d for d in dks}
+        self.station = station
+        self.here: Optional[Tuple[float, float, float]] = None
+        self.plan: Dict[str, object] = {}
+        self.fx: Optional[float] = None
+
+    # -- moves --------------------------------------------------------------------------
+    def _ws(self, exclude: str = "", held: bool = False):
+        boxes = [b for b in self.mover.obstacles if b["label"] != exclude]
+        ws = world_state(boxes)
+        if not held:
+            return ws
+        from viam.proto.common import Transform
+        side, depth = self.plan["side"], self.plan["depth"]
+        t = Transform(reference_frame="held-package", pose_in_observer_frame=PoseInFrame(
+            reference_frame=GRIPPER, pose=Pose(x=0, y=0, z=depth / 2 + 3, o_x=0, o_y=0, o_z=1, theta=0)),
+            physical_object=Geometry(center=Pose(o_z=1), box=RectangularPrism(dims_mm=Vector3(
+                x=side + 20, y=side + 20, z=depth + 6)), label="held-package"))
+        return WorldState(obstacles=list(ws.obstacles) if ws else [], transforms=[t])
+
+    async def _move(self, p, o, theta, ws, constraints=None) -> bool:
+        try:
+            await self.motion.move(component_name=GRIPPER, world_state=ws, constraints=constraints,
+                                   destination=PoseInFrame(reference_frame="world", pose=Pose(
+                                       x=p[0], y=p[1], z=p[2], o_x=o[0], o_y=o[1], o_z=o[2], theta=theta)))
+            self.here = tuple(p)
+            return True
+        except Exception as e:  # noqa: BLE001
+            self.plan["last_error"] = str(e)[:200]
+            return False
+
+    async def _line(self, p, o, theta, ws, seg_mm: float = 50.0) -> bool:
+        """Straight, in segments (linear moves have no cbirrt fallback, so a long line needs
+        a direct IK path the whole way); a failed segment is halved, then held only in
+        orientation."""
+        from viam.proto.service.motion import Constraints, LinearConstraint, OrientationConstraint
+        lin = Constraints(linear_constraint=[LinearConstraint(line_tolerance_mm=8, orientation_tolerance_degs=4)])
+        keep = Constraints(orientation_constraint=[OrientationConstraint(orientation_tolerance_degs=5)])
+        start = self.here
+        pts = [tuple(p)]
+        if start is not None:
+            n = max(1, int(math.dist(start, p) // seg_mm))
+            pts = [tuple(start[i] + (p[i] - start[i]) * k / n for i in range(3)) for k in range(1, n + 1)]
+        for q in pts:
+            a = self.here
+            if await self._move(q, o, theta, ws, lin):
+                continue
+            if a is not None and math.dist(a, q) > 25:
+                mid = tuple((a[i] + q[i]) / 2 for i in range(3))
+                if await self._move(mid, o, theta, ws, lin) and await self._move(q, o, theta, ws, lin):
+                    continue
+            if not await self._move(q, o, theta, ws, keep):
+                return False
+        return True
+
+    async def _vacuum(self) -> dict:
+        try:
+            return dict(await self.gripper.do_command({"command": "vacuum"}))
+        except Exception:  # noqa: BLE001
+            return {}
+
+    # -- the port -------------------------------------------------------------------------
+    async def pick(self, c: Candidate) -> Outcome:
+        d = self.dks.get((c.shelf, c.level))
+        nxt = self.dks.get((c.shelf, c.level + 1))
+        w, h = (list(c.size_mm) + [0.0, 0.0])[:2]
+        if d is None or h <= 0:
+            return Outcome(False, UNREACHABLE, {"why": "no deck or no measured face"})
+        roll = 90 if h >= CUPS_MM[1] + 10 else 0
+        half = (CUPS_MM[1] if roll == 90 else CUPS_MM[0]) / 2
+        if h < CUPS_MM[0] * 0.6 or w < CUPS_MM[0] * 0.6:
+            return Outcome(False, "too_small", {"face_mm": [round(w), round(h)]})
+        face = (c.position_mm[0], c.position_mm[1], max(d.top_z + h / 2, d.top_z + half + 6))
+        ceiling = (nxt.top_z - nxt.thickness) if nxt else d.top_z + 600
+        z_pull = min(ceiling - h / 2 - 25, face[2] + 230)
+        x_pull = reach_x(z_pull) + 15
+        depth = c.depth_mm
+        if depth and x_pull + depth > d.front_x - 5:
+            return Outcome(False, "too_deep", {"depth_mm": round(depth), "clear_to_mm": round(d.front_x - x_pull)})
+        ax = (1.0, 0.0, 0.0)
+        self.plan = {"roll": roll, "face": face, "z_pull": z_pull, "x_pull": x_pull,
+                     "side": max(w, h), "depth": depth or max(w, h), "target": f"pkg-{c.id}"}
+        ws = self._ws(exclude=f"pkg-{c.id}")
+        if not await self._move((face[0] - 60, face[1], face[2]), ax, roll, ws):
+            return Outcome(False, UNREACHABLE, {"step": "approach", "error": self.plan.get("last_error")})
+        if not await self._line((face[0] + 2, face[1], face[2]), ax, roll, ws):
+            return Outcome(False, UNREACHABLE, {"step": "touch", "error": self.plan.get("last_error")})
+        await self.gripper.grab()
+        vac = await self._vacuum()
+        if not vac.get("sealed") or vac.get("phase") not in ("holding", "sealing"):
+            await self.gripper.open()
+            await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+            return Outcome(False, "no_grip", {"cups": [x.get("why") or "ok" for x in vac.get("cups", [])]})
+        # the weight onto the cups, then judge it before going on
+        await self._line((face[0] - 5, face[1], face[2] + 10), ax, roll, ws)
+        await asyncio.sleep(0.4)
+        vac = await self._vacuum()
+        margin = vac.get("margin")
+        if vac.get("phase") != "holding" or (margin is not None and margin < HEAVY_MARGIN):
+            await self._line((face[0] + 2, face[1], face[2] + 2), ax, roll, ws)
+            await self.gripper.open()
+            await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+            return Outcome(False, "too_heavy", {"margin": margin, "phase": vac.get("phase")})
+        ok = (await self._line((face[0] - 40, face[1], z_pull), ax, roll, ws)
+              and await self._line((x_pull, face[1], z_pull), ax, roll, ws))
+        vac = await self._vacuum()
+        if vac.get("phase") != "holding":
+            return Outcome(False, "dropped", {"step": "pull_out", "released_by": vac.get("released_by")})
+        if not ok:
+            return Outcome(False, UNREACHABLE, {"step": "pull_out", "error": self.plan.get("last_error"),
+                                                "holding": True})
+        return Outcome(True, evidence={"roll": roll, "sealed": vac.get("sealed"), "margin": vac.get("margin"),
+                                       "cup_x": round(x_pull), "z": round(z_pull)})
+
+    def views(self) -> List[str]:
+        return ["side_90", "side_0", "side_270", "side_180", "back"]
+
+    async def show(self, view: str) -> Outcome:
+        sx, sy, sz = self.station.spot_mm
+        off = self.station.offset_mm
+        if view == "back":
+            p, o, th = (sx, sy + off, sz), (0.0, -1.0, 0.0), 90
+        else:
+            p, o, th = (sx - off, sy, sz), (1.0, 0.0, 0.0), int(view.split("_")[1])
+        ok = await self._move(p, o, th, self._ws(exclude=self.plan.get("target", ""), held=True))
+        await asyncio.sleep(0.5)
+        vac = await self._vacuum()
+        if vac.get("phase") != "holding":
+            return Outcome(False, "dropped", {"view": view, "released_by": vac.get("released_by")})
+        return Outcome(ok, "" if ok else UNREACHABLE, {"margin": vac.get("margin")})
+
+    async def capture(self) -> Frame:
+        imgs, _ = await self.cam.get_images()
+        colour = next((i for i in imgs if i.mime_type != CameraMimeType.VIAM_RAW_DEPTH), imgs[0])
+        dep = next((i for i in imgs if i.mime_type == CameraMimeType.VIAM_RAW_DEPTH), None)
+        img = viam_to_pil_image(colour).convert("RGB")
+        if self.fx is None:
+            try:
+                self.fx = (await self.cam.get_properties()).intrinsic_parameters.focal_x_px or None
+            except Exception:  # noqa: BLE001
+                self.fx = None
+            self.fx = self.fx or (img.width / 2) / math.tan(math.radians(25.0))
+        st = self.station
+        look = tuple(st.camera_target_mm[i] - st.camera_eye_mm[i] for i in range(3))
+        return Frame(image=img, viewpoint=None, camera_pose=((st.camera_eye_mm, look), self.fx),
+                     depth=_depth(dep.data) if dep is not None else None)
+
+    async def put_back(self, c: Candidate) -> Outcome:
+        pl = self.plan
+        if not pl:
+            return Outcome(False, "put_back_failed", {"why": "nothing picked"})
+        face, roll, ax = pl["face"], pl["roll"], (1.0, 0.0, 0.0)
+        if not await self._move((pl["x_pull"], face[1], pl["z_pull"]), ax, roll,
+                                self._ws(exclude=pl["target"], held=True)):
+            return Outcome(False, "put_back_failed", {"step": "return", "error": pl.get("last_error")})
+        ws = self._ws(exclude=pl["target"])
+        ok = (await self._line((face[0] - 40, face[1], pl["z_pull"]), ax, roll, ws)
+              and await self._line((face[0] + 2, face[1], face[2] + 6), ax, roll, ws))
+        vac = await self._vacuum()
+        if vac.get("phase") != "holding":
+            return Outcome(False, "dropped", {"step": "put_back", "released_by": vac.get("released_by")})
+        if not ok:
+            return Outcome(False, "put_back_failed", {"step": "push_in", "error": pl.get("last_error")})
+        await self.gripper.open()
+        await asyncio.sleep(0.5)
+        await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+        self.plan = {}
+        return Outcome(True)

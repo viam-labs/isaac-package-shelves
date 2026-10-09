@@ -38,6 +38,7 @@ class Entry:
     notified_at: Optional[float] = None
     escalations: int = 0
     sweeps_unseen: int = 0
+    label_hidden: bool = False        # read by turning it: on the shelf its label still faces away
     updated_at: float = field(default_factory=time.time)
 
 
@@ -100,9 +101,9 @@ class Registry:
         return min(hits, key=lambda e: math.dist(e.position_mm, c.position_mm)) if hits else None
 
     def mark_notified(self, key: str, c: Candidate, recipient_id: str, recipient: str,
-                      tracking: str) -> Entry:
+                      tracking: str, label_hidden: bool = False) -> Entry:
         e = self._from(key, c, "notified", recipient_id=recipient_id, recipient=recipient,
-                       tracking=tracking)
+                       tracking=tracking, label_hidden=label_hidden)
         e.notified_at = e.notified_at or time.time()
         return self._put(e)
 
@@ -110,7 +111,8 @@ class Registry:
         """A known package seen (and read) again: refresh where it is and how it looks."""
         old = self.entries[key]
         e = self._from(key, c, old.status, recipient_id=old.recipient_id,
-                       recipient=old.recipient, tracking=old.tracking, reason=old.reason)
+                       recipient=old.recipient, tracking=old.tracking, reason=old.reason,
+                       label_hidden=old.label_hidden and not c.label_visible)
         return self._put(e)
 
     # escalation and out of reach --------------------------------------------------------
@@ -131,9 +133,14 @@ class Registry:
     def match(self, c: Candidate, max_shift_mm: float = 60.0, max_size_mm: float = 30.0,
               max_bits: int = 10) -> Optional[Entry]:
         """A notified package at about the same place, size and look. Exactly one candidate,
-        or None (then the caller reads the label). Without a fingerprint, never a match."""
+        or None (then the caller reads the label). Without a fingerprint (its label faces
+        away), only a package read by turning it, at the same place: it was put back as found."""
         if not c.fingerprint:
-            return None
+            hits = [e for e in self.entries.values()
+                    if e.status == "notified" and e.label_hidden and e.shelf == c.shelf
+                    and e.level == c.level
+                    and math.dist(e.position_mm, c.position_mm) <= max_shift_mm]
+            return hits[0] if len(hits) == 1 else None
         hits = [e for e in self.entries.values()
                 if e.status == "notified" and e.shelf == c.shelf and e.level == c.level
                 and sum((a - b) ** 2 for a, b in zip(e.position_mm, c.position_mm)) ** 0.5 <= max_shift_mm

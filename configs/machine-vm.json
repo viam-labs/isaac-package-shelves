@@ -1488,7 +1488,25 @@
           5
         ],
         "labels_vision": "labels-vision",
-        "packages_vision": "packages-vision"
+        "packages_vision": "packages-vision",
+        "inspect": {
+          "camera": "inspect-cam",
+          "spot_mm": [
+            250.0,
+            -250.0,
+            1150.0
+          ],
+          "camera_eye_mm": [
+            250.0,
+            -720.0,
+            1150.0
+          ],
+          "camera_target_mm": [
+            250.0,
+            -250.0,
+            1150.0
+          ]
+        }
       }
     },
     {
