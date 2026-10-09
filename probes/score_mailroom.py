@@ -34,40 +34,82 @@ async def manifest():
         await robot.close()
 
 
-def score(events, m, shelf: str, levels, tol: float = 150.0):
-    """(tally, rows) for one run's events against the manifest `m`. `extra` counts notices
-    and escalations at no package (phantoms, or one package reported twice)."""
-    notes = [e for e in events if e["leaf"] == "Notify" and e["ok"]]
-    known = [e for e in events if e["leaf"] in ("IsKnown", "AlreadyNotified") and e["ok"]]
-    escs = [e for e in events if e["leaf"] == "Escalate" and e["ok"]]
+def facing(p) -> str:
+    """Where the package's shipping label faces (manifest; scoring only): front (toward the
+    arm), top, back, side, or none."""
+    sys.path.insert(0, str(HERE.parent))
+    from mailroom.ground_truth import label_of
+    lab = label_of(p)
+    if lab is None:
+        return "none"
+    nx, ny, nz = lab["normal"]
+    if nz > 0.7:
+        return "top"
+    if nz < -0.7:
+        return "down"
+    if nx < -0.5:
+        return "front"
+    if nx > 0.5:
+        return "back"
+    return "side"
+
+
+def where(p):
+    """A package's reference point: its shipping label's centre, else its settled centre."""
+    sys.path.insert(0, str(HERE.parent))
+    from mailroom.ground_truth import label_of
+    lab = label_of(p)
+    return lab["centre"] if lab else p["settled_mm"]
+
+
+def score(events, m, shelf: str, levels, tol: float = 250.0):
+    """(tally, rows) for one run's events against the manifest `m`. Each notice, escalation
+    and recognition is matched to at most one package: the nearest on its level (3D, to the
+    label centre), within `tol` mm, nearest pairs first. Clutter puts packages a hand apart,
+    so a radius match alone credits one report to several packages. `extra` counts reports
+    matched to no package (a phantom, or one package reported twice)."""
+    import math
+    reps = [e for e in events if e["ok"] and "position_mm" in (e.get("evidence") or {})
+            and e["leaf"] in ("Notify", "Escalate", "IsKnown", "AlreadyNotified")]
     pk = [p for p in m["packages"] if p["shelf"] == shelf and int(p["level"]) in levels and p.get("ok", True)]
-    tally, rows, used = Counter(), [], set()
-    for p in pk:
-        lv, y = int(p["level"]), p["settled_mm"][1]
-        near = lambda e: e["evidence"].get("level") == lv and abs(e["evidence"]["position_mm"][1] - y) <= tol  # noqa: E731
-        got = [e for e in notes if near(e)]
-        kind = p.get("kind") or p.get("name", "").split("_")[0]
-        if got:
-            who = {e["evidence"]["recipient"] for e in got}
+    pairs = sorted((math.dist(where(p), e["evidence"]["position_mm"]), i, j)
+                   for i, p in enumerate(pk) for j, e in enumerate(reps)
+                   if int(e["evidence"].get("level", -1)) == int(p["level"]))
+    got = {i: [] for i in range(len(pk))}
+    taken = set()
+    for d, i, j in pairs:
+        if d > tol or j in taken:
+            continue
+        # a package takes every notice near it (to count duplicates) but one escalation
+        if got[i] and reps[j]["leaf"] != "Notify":
+            continue
+        got[i].append(reps[j])
+        taken.add(j)
+    tally, rows = Counter(), []
+    for i, p in enumerate(pk):
+        lv, kind = int(p["level"]), p.get("kind") or p.get("name", "").split("_")[0]
+        es = got[i]
+        notes = [e for e in es if e["leaf"] == "Notify"]
+        face = facing(p)
+        if notes:
+            who = {e["evidence"]["recipient"] for e in notes}
             ok = who == {p["label"]["recipient_id"]}
             tally["correct" if ok else "WRONG"] += 1
-            tally["duplicate"] += len(got) > 1
-            used.update(id(e) for e in got)
+            tally["duplicate"] += len(notes) > 1
             rows.append((p.get("slot"), lv, kind, "correct" if ok else f"WRONG {who}"))
-        elif any(e["evidence"].get("level") == lv and "position_mm" in e["evidence"] and near(e) for e in known):
+        elif any(e["leaf"] in ("IsKnown", "AlreadyNotified") for e in es):
             tally["already_notified"] += 1
             rows.append((p.get("slot"), lv, kind, "already notified (recognised)"))
-        elif any(near(e) for e in escs):
-            e = next(e for e in escs if near(e))
-            used.add(id(e))
-            tally[f"escalated_{e['evidence']['reason']}"] += 1
-            rows.append((p.get("slot"), lv, kind, f"escalated {e['evidence']['reason']}"))
+        elif es:
+            why = es[0]["evidence"]["reason"]
+            tally[f"escalated_{why}"] += 1
+            if why == "not_visible" and face in ("front", "top"):
+                tally["not_visible_but_label_" + face] += 1     # a detector miss, or covered
+            rows.append((p.get("slot"), lv, kind, f"escalated {why}", f"label faces {face}"))
         else:
             tally["missed"] += 1
-            rows.append((p.get("slot"), lv, kind, "missed"))
-    tally["extra"] = sum(1 for e in notes + escs if id(e) not in used
-                         and not any(e["evidence"].get("level") == int(p["level"])
-                                     and abs(e["evidence"]["position_mm"][1] - p["settled_mm"][1]) <= tol for p in pk))
+            rows.append((p.get("slot"), lv, kind, "missed", f"label faces {face}"))
+    tally["extra"] = sum(1 for j, e in enumerate(reps) if j not in taken and e["leaf"] in ("Notify", "Escalate"))
     tally["packages"] = len(pk)
     return tally, rows
 

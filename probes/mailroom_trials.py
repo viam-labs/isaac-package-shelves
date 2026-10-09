@@ -89,6 +89,7 @@ async def trial(cell: "Cell", layout: str, seed: int, count: int, levels, log: P
         for e in events:
             f.write(json.dumps(e) + "\n")
     m = await st.do_command({"command": "manifest"})
+    log.with_suffix(".manifest.json").write_text(json.dumps(m))
     tally, rows = score(events, m, "shelf-a", set(levels))
     return {"layout": layout, "seed": seed, "count": count, "levels": levels, "placed": placed,
             "result": p["result"], "error": p.get("last_error"), "seconds": round(dt),
