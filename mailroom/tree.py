@@ -46,6 +46,7 @@ from .registry import Registry, key_for
 class Config:
     standoff_mm: float = 150.0        # close view for reading (label_read.py --standoff 120/150)
     merge_mm: float = 60.0            # two sightings this close on one level are one package
+    same_spot_mm: float = 200.0       # a notified package for the same person this close is the one just read
     hidden_merge_mm: float = 250.0    # a package seen without its label, this close to another sighting, is that one (live: one carton, two views, 150 mm apart)
     summary: bool = True              # post a one-line summary per sweep
 
@@ -110,7 +111,8 @@ class Context:
         cfg = self.config
         for c in found:
             near = [o for o in self.candidates if o.shelf == c.shelf and o.level == c.level]
-            same = next((o for o in near if math.dist(o.position_mm, c.position_mm) <= cfg.merge_mm), None)
+            same = next((o for o in near if math.dist(o.position_mm, c.position_mm)
+                         <= max(cfg.merge_mm, 0.75 * max(o.size_mm + c.size_mm + [0.0]))), None)
             if same is None:
                 loose = next((o for o in near if (not c.label_visible or not o.label_visible)
                               and math.dist(o.position_mm, c.position_mm) <= cfg.hidden_merge_mm), None)
@@ -241,10 +243,17 @@ class Resolve(AsyncAction):
 
 class AlreadyNotified(AsyncAction):
     async def run(self) -> Outcome:
-        if not self.ctx.registry.notified(self.ctx.key):
-            return Outcome(False)
-        self.ctx.registry.seen_again(self.ctx.key, self.ctx.current)
-        self.ctx.seen_keys.add(self.ctx.key)
+        key = self.ctx.key
+        if not self.ctx.registry.notified(key):
+            # the same person's package at the same spot, read differently (one view got the
+            # tracking barcode, another only the name): the same package (live, gen1 trial 1)
+            near = self.ctx.registry.notified_near(self.ctx.current, self.ctx.match.person.id,
+                                                   self.ctx.config.same_spot_mm)
+            if near is None:
+                return Outcome(False)
+            key = self.ctx.key = near.key
+        self.ctx.registry.seen_again(key, self.ctx.current)
+        self.ctx.seen_keys.add(key)
         self.ctx.stats["already_notified"] += 1
         self.ctx.show_outcome(f"{self.ctx.match.person.name}: already notified, not posting again", (150, 150, 255))
         c = self.ctx.current

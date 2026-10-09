@@ -147,3 +147,20 @@ def test_picked_up_after_two_sweeps_unseen(tmp_path):
 def test_recipient_matching(lines, want):
     m = recipient.resolve(lines, recipient.load_roster(recipient.FICTIONAL))
     assert (m.person.name if m.person else None) == want
+
+
+def test_same_person_same_spot_read_two_ways_is_one_package(tmp_path):
+    """Live (gen1 trial 1): one mailer's label seen from two views 100 mm apart became two
+    candidates; one read got the tracking barcode, the other only the name, so the keys
+    differed. Same person, same spot: already notified."""
+    from mailroom.model import Candidate
+    from mailroom.registry import key_for
+    reg = Registry(tmp_path / "r.json")
+    a = Candidate("a", "shelf-a", 4, 0, [557.0, -194.0, 1340.0], [100.0, 150.0], True, fingerprint="f0f0f0f0f0f0f0f0")
+    b = Candidate("b", "shelf-a", 4, 0, [647.0, -145.0, 1341.0], [100.0, 150.0], True, fingerprint="0f0f0f0f0f0f0f0f")
+    reg.mark_notified(key_for("", "v02", a), a, "v02", "Alex Okafor", "")
+    assert not reg.notified(key_for("PW6542913439935701", "v02", b))
+    assert reg.notified_near(b, "v02", 200.0) is not None
+    assert reg.notified_near(b, "v01", 200.0) is None          # someone else's package there
+    far = Candidate("c", "shelf-a", 4, 1, [600.0, 150.0, 1340.0], [100.0, 150.0], True)
+    assert reg.notified_near(far, "v02", 200.0) is None

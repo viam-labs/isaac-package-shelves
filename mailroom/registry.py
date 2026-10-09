@@ -10,6 +10,7 @@ saving can't cause a second notice.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass, field
@@ -90,6 +91,13 @@ class Registry:
     def notified(self, key: str) -> bool:
         e = self.entries.get(key)
         return bool(e and e.notified_at)
+
+    def notified_near(self, c: Candidate, recipient_id: str, within_mm: float) -> Optional[Entry]:
+        """A notified entry for this person on the same level within `within_mm`."""
+        hits = [e for e in self.entries.values()
+                if e.notified_at and e.recipient_id == recipient_id and e.shelf == c.shelf
+                and e.level == c.level and math.dist(e.position_mm, c.position_mm) <= within_mm]
+        return min(hits, key=lambda e: math.dist(e.position_mm, c.position_mm)) if hits else None
 
     def mark_notified(self, key: str, c: Candidate, recipient_id: str, recipient: str,
                       tracking: str) -> Entry:
