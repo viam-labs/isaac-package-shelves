@@ -219,4 +219,8 @@ def test_no_label_on_any_side_is_put_back_and_escalated(tmp_path):
     ctx = make_turning(w, tmp_path / "r.json")
     run(ctx)
     assert ctx.handler.put_backs == 1 and not w.holding
-    assert ctx.stats["escalated_unreadable"] == 1 and not notices(w)
+    assert ctx.stats["escalated_unread_turned"] == 1 and not notices(w)
+    ctx2 = make_turning(w, tmp_path / "r.json")
+    ctx2.handler = ctx.handler
+    run(ctx2)
+    assert ctx.handler.picks == 1                                        # not turned again

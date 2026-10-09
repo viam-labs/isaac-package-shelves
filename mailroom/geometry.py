@@ -219,10 +219,10 @@ def depth_at(frame, box: Vec) -> Optional[np.ndarray]:
 
 def package_from_depth(frame, box: Vec, deck_top_mm: float, front_x_mm: float):
     """What the survey's depth says about a package seen without its label: its front face
-    (the face toward the arm: the points nearest the arm in the box, within 25 mm of the
-    nearest), that face's width and height (height from the deck up), and its depth front
-    to back when the camera saw its top (points within 15 mm of the top, furthest back).
-    None without depth or points."""
+    (a plane fitted to the points nearest the arm, so a package standing at an angle is
+    measured across its face, not across a 25 mm slice of it), that face's width and
+    height (height from the deck up), its outward normal (horizontal), and its depth front
+    to back when the camera saw its top. None without depth or points."""
     pts = points_in_box(frame, box, shrink=0.05, step=2)
     if len(pts) < 20:
         return None
@@ -231,13 +231,27 @@ def package_from_depth(frame, box: Vec, deck_top_mm: float, front_x_mm: float):
     if len(pts) < 20:
         return None
     x0 = float(np.percentile(pts[:, 0], 3))
-    face = pts[pts[:, 0] <= x0 + 25]
+    top = float(np.percentile(pts[:, 2], 98))
+    # the front face: below the top (so the top face doesn't tilt the fit), near the front
+    near = pts[(pts[:, 0] <= x0 + 90) & (pts[:, 2] <= top - 12)]
+    fit = fit_plane(near, (-1.0, 0.0, 0.0)) if len(near) >= 20 else None
+    if fit is None:
+        return None
+    c, n, _ = fit
+    n = np.array([n[0], n[1], 0.0])                               # a face stands upright
+    if np.linalg.norm(n) < 0.5:
+        return None
+    n = n / np.linalg.norm(n)
+    face = near[np.abs((near - c) @ n) <= 12.0]
     if len(face) < 10:
         return None
-    y_lo, y_hi = np.percentile(face[:, 1], [2, 98])
-    top = float(np.percentile(pts[:, 2], 98))
+    a = np.cross(n, (0.0, 0.0, 1.0))
+    along = face @ a
+    lo, hi = np.percentile(along, [2, 98])
+    mid = c + a * ((lo + hi) / 2 - c @ a)
     h = top - deck_top_mm
     topf = pts[pts[:, 2] >= top - 15]
-    depth = float(np.percentile(topf[:, 0], 98) - x0) if len(topf) >= 10 else None
-    return {"front_x": x0, "y": float((y_lo + y_hi) / 2), "width": float(y_hi - y_lo),
-            "height": h, "depth": depth if depth and depth > 30 else None}
+    depth = float(np.percentile(-(topf - c) @ n, 98)) if len(topf) >= 10 else None
+    return {"front_x": float(mid[0]), "y": float(mid[1]), "width": float(hi - lo), "height": h,
+            "depth": depth if depth and depth > 30 else None,
+            "normal_x": float(n[0]), "normal_y": float(n[1])}

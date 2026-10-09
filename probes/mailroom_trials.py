@@ -7,7 +7,8 @@ events (score_mailroom.score). The manifest is used for scoring only.
     PKGSHELF_SECRETS=secrets/cloud.json .venv/bin/python probes/mailroom_trials.py \\
         [--trials tidy:11:8:3,4,5 clutter:13:8:3,4 ...] [--out .scratch/mailroom/trials.jsonl]
 
-A trial is layout:seed:count:levels. The default set mixes tidy and clutter layouts.
+A trial is layout:seed:count:levels[:key=value...] (masses=random, turn_p=0.3, away_p=0.3,
+kinds=carton+mailer). The default set mixes tidy and clutter layouts.
 """
 
 import argparse
@@ -16,6 +17,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 from viam.services.generic import Generic
 
@@ -56,7 +58,8 @@ class Cell:
             await self.robot.close()
 
 
-async def trial(cell: "Cell", layout: str, seed: int, count: int, levels, log: Path) -> dict:
+async def trial(cell: "Cell", layout: str, seed: int, count: int, levels, log: Path,
+                extra: Optional[dict] = None) -> dict:
     class _R:
         def __init__(self, name):
             self.name = name
@@ -67,7 +70,7 @@ async def trial(cell: "Cell", layout: str, seed: int, count: int, levels, log: P
     r = await mr.do_command({"command": "reset", "client_id": "trials"})
     assert r.get("ok"), r
     res = await st.do_command({"command": "restock", "seed": seed, "count": count,
-                               "layout": layout, "levels": levels})
+                               "layout": layout, "levels": levels, **(extra or {})})
     placed = sum(1 for p in res["packages"] if p.get("ok", True))
     since = int((await mr.do_command({"command": "poll", "since": -1}))["event_seq"])
     r = await mr.do_command({"command": "start", "levels": levels, "client_id": "trials"})
@@ -106,10 +109,15 @@ async def main():
     robot = Cell()
     try:
         for t in a.trials:
-            layout, seed, count, levels = t.split(":")
+            layout, seed, count, levels, *kv = t.split(":")
             lv = [int(x) for x in levels.split(",")]
+            extra = {}
+            for item in kv:              # masses=random, turn_p=0.3, away_p=0.3, kinds=carton+mailer
+                k, v = item.split("=")
+                extra[k] = v.split("+") if k == "kinds" else (float(v) if k.endswith("_p") else v)
             log = out.with_name(f"{out.stem}-{layout}-{seed}.events.jsonl")
-            r = await trial(robot, layout, int(seed), int(count), lv, log)
+            r = await trial(robot, layout, int(seed), int(count), lv, log, extra)
+            r["extra"] = extra
             with out.open("a") as f:
                 f.write(json.dumps(r) + "\n")
             print(f"{layout:7} seed {seed} levels {levels}: {r['tally']} in {r['seconds']} s "

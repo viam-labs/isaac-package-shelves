@@ -203,6 +203,10 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "vacuum_model": {"retained": {"carton": 0.6, "envelope": 0.85, "mailer": 0.95},
                                  "friction": 0.5, "max_angle_deg": 20, "conform_mm": 6,
                                  "reach_mm": 12, "window_s": 0.1},
+                # the vacuum model judges slip too (averaged); the plugin's own shear check
+                # reads one physics step and dropped a 1.8 kg carton at a stop between two
+                # straight segments (live), so it is set out of the way
+                "shear_force_limit": 5000.0,
             },
             # the cup face, as viam:ufactory:vacuum_gripper puts it
             "frame": {"parent": "arm", "translation": vec((0, 0, tool_len_mm))},

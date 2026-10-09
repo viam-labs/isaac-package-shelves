@@ -399,6 +399,7 @@ class Perception:
         plane_x = d0.front_x + LABEL_SETBACK_MM
         out = []
         labels = await self._label_boxes(frame.image)
+        packages = await self._package_boxes(frame.image) if frame.depth is not None else []
         for (x0, y0, x1, y1) in labels:
             got = geo.label_from_depth(frame, (x0, y0, x1, y1)) if frame.depth is not None else None
             if got is not None:
@@ -416,13 +417,21 @@ class Perception:
                 continue
             level, d = where
             crop = frame.image.crop((int(x0), int(y0), int(x1), int(y1)))
+            # the package it is on, for a pick if the read fails (the "label" may be print)
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            around = [b for b in packages if b[0] <= cx <= b[2] and b[1] <= cy <= b[3]]
+            pkg = None
+            if around:
+                pb = min(around, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+                pkg = geo.package_from_depth(frame, pb, d.top_z, d.front_x)
             out.append(Candidate("", vp.shelf, level, int((mid[1] - d.y_min) // BAY_MM),
                                  [round(v, 1) for v in mid], [round(v, 1) for v in size],
                                  True, label_normal=normal, fingerprint=dhash(crop),
-                                 pixel_box=[x0, y0, x1, y1]))
+                                 pixel_box=[x0, y0, x1, y1],
+                                 package={k: round(v, 1) for k, v in pkg.items() if v is not None} if pkg else None))
         if frame.depth is None:
             return out
-        for (x0, y0, x1, y1) in await self._package_boxes(frame.image):
+        for (x0, y0, x1, y1) in packages:
             if any(x0 <= (a + c) / 2 <= x1 and y0 <= (b + e) / 2 <= y1 for a, b, c, e in labels):
                 continue                     # its label is above
             p = geo.depth_at(frame, (x0, y0, x1, y1))
@@ -434,14 +443,16 @@ class Perception:
             level, d = where
             # its front face, size and (if the top was seen) depth: what a pick plans from
             got = geo.package_from_depth(frame, (x0, y0, x1, y1), d.top_z, d.front_x)
+            nrm = [-1.0, 0.0, 0.0]
             if got:
                 pos = [got["front_x"], got["y"], d.top_z + got["height"] / 2]
                 size, depth = [got["width"], got["height"]], got["depth"]
+                nrm = [round(got["normal_x"], 4), round(got["normal_y"], 4), 0.0]
             else:
                 pos, size, depth = [float(v) for v in p], [0.0, 0.0], None
             out.append(Candidate("", vp.shelf, level, int((pos[1] - d.y_min) // BAY_MM),
                                  [round(float(v), 1) for v in pos], [round(v, 1) for v in size], False,
-                                 pixel_box=[x0, y0, x1, y1],
+                                 label_normal=nrm, pixel_box=[x0, y0, x1, y1],
                                  depth_mm=round(depth, 1) if depth else None))
         return out
 
@@ -843,46 +854,64 @@ class Handler:
     async def pick(self, c: Candidate) -> Outcome:
         d = self.dks.get((c.shelf, c.level))
         nxt = self.dks.get((c.shelf, c.level + 1))
-        w, h = (list(c.size_mm) + [0.0, 0.0])[:2]
+        pk = c.package or {}
+        if pk:      # a label was seen on it (but not read): plan from the package around it
+            w, h = pk.get("width", 0.0), pk.get("height", 0.0)
+            front = (pk["front_x"], pk["y"])
+            depth = pk.get("depth")
+            nrm = (pk.get("normal_x", -1.0), pk.get("normal_y", 0.0))
+        else:
+            w, h = (list(c.size_mm) + [0.0, 0.0])[:2]
+            front = (c.position_mm[0], c.position_mm[1])
+            depth = c.depth_mm
+            nrm = tuple(c.label_normal[:2]) if not c.label_visible and c.label_normal else (-1.0, 0.0)
+        # the cups go in square to the face: a face turned 20 deg off the shelf front breaks
+        # the seal of a cup pushed straight in (lip hits 10 mm apart)
+        k = math.hypot(*nrm) or 1.0
+        ax = (-nrm[0] / k, -nrm[1] / k, 0.0)
+        if ax[0] < 0.7:             # more than ~45 deg off: not approachable from the front
+            return Outcome(False, UNREACHABLE, {"why": "face turned away from the arm", "normal": list(nrm)})
         if d is None or h <= 0:
             return Outcome(False, UNREACHABLE, {"why": "no deck or no measured face"})
         roll = 90 if h >= CUPS_MM[1] + 10 else 0
         half = (CUPS_MM[1] if roll == 90 else CUPS_MM[0]) / 2
         if h < CUPS_MM[0] * 0.6 or w < CUPS_MM[0] * 0.6:
             return Outcome(False, "too_small", {"face_mm": [round(w), round(h)]})
-        face = (c.position_mm[0], c.position_mm[1], max(d.top_z + h / 2, d.top_z + half + 6))
+        face = (front[0], front[1], max(d.top_z + h / 2, d.top_z + half + 6))
         ceiling = (nxt.top_z - nxt.thickness) if nxt else d.top_z + 600
         z_pull = min(ceiling - h / 2 - 25, face[2] + 230)
         x_pull = reach_x(z_pull) + 15
-        depth = c.depth_mm
-        if depth and x_pull + depth > d.front_x - 5:
+        if depth and x_pull + depth * ax[0] > d.front_x - 5:
             return Outcome(False, "too_deep", {"depth_mm": round(depth), "clear_to_mm": round(d.front_x - x_pull)})
-        ax = (1.0, 0.0, 0.0)
         self.plan = {"roll": roll, "face": face, "z_pull": z_pull, "x_pull": x_pull,
                      "side": max(w, h), "depth": depth or max(w, h), "target": f"pkg-{c.id}"}
         ws = self._ws(exclude=f"pkg-{c.id}")
-        if not await self._move((face[0] - 60, face[1], face[2]), ax, roll, ws):
+        at = lambda dist, dz=0.0: (face[0] + ax[0] * dist, face[1] + ax[1] * dist, face[2] + dz)  # noqa: E731
+        self.plan["ax"] = ax
+        if not await self._move(at(-60), ax, roll, ws):
             return Outcome(False, UNREACHABLE, {"step": "approach", "error": self.plan.get("last_error")})
-        if not await self._line((face[0] + 2, face[1], face[2]), ax, roll, ws):
+        if not await self._line(at(2), ax, roll, ws):
             return Outcome(False, UNREACHABLE, {"step": "touch", "error": self.plan.get("last_error")})
         await self.gripper.grab()
         vac = await self._vacuum()
         if not vac.get("sealed") or vac.get("phase") not in ("holding", "sealing"):
             await self.gripper.open()
-            await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+            await self._line(at(-60), ax, roll, ws)
             return Outcome(False, "no_grip", {"cups": [x.get("why") or "ok" for x in vac.get("cups", [])]})
         # the weight onto the cups, then judge it before going on
-        await self._line((face[0] - 5, face[1], face[2] + 10), ax, roll, ws)
+        await self._line(at(-5, 10), ax, roll, ws)
         await asyncio.sleep(0.4)
         vac = await self._vacuum()
         margin = vac.get("margin")
         if vac.get("phase") != "holding" or (margin is not None and margin < HEAVY_MARGIN):
-            await self._line((face[0] + 2, face[1], face[2] + 2), ax, roll, ws)
+            await self._line(at(2, 2), ax, roll, ws)
             await self.gripper.open()
-            await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+            await self._line(at(-60), ax, roll, ws)
             return Outcome(False, "too_heavy", {"margin": margin, "phase": vac.get("phase")})
-        ok = (await self._line((face[0] - 40, face[1], z_pull), ax, roll, ws)
-              and await self._line((x_pull, face[1], z_pull), ax, roll, ws))
+        out_y = face[1] + ax[1] * (x_pull - face[0]) / ax[0]          # drawn out along the cup axis
+        self.plan["out"] = (x_pull, out_y, z_pull)
+        ok = (await self._line((at(-40)[0], at(-40)[1], z_pull), ax, roll, ws)
+              and await self._line((x_pull, out_y, z_pull), ax, roll, ws))
         vac = await self._vacuum()
         if vac.get("phase") != "holding":
             return Outcome(False, "dropped", {"step": "pull_out", "released_by": vac.get("released_by")})
@@ -929,13 +958,13 @@ class Handler:
         pl = self.plan
         if not pl:
             return Outcome(False, "put_back_failed", {"why": "nothing picked"})
-        face, roll, ax = pl["face"], pl["roll"], (1.0, 0.0, 0.0)
-        if not await self._move((pl["x_pull"], face[1], pl["z_pull"]), ax, roll,
-                                self._ws(exclude=pl["target"], held=True)):
+        face, roll, ax = pl["face"], pl["roll"], pl["ax"]
+        at = lambda dist, dz=0.0: (face[0] + ax[0] * dist, face[1] + ax[1] * dist, face[2] + dz)  # noqa: E731
+        if not await self._move(pl["out"], ax, roll, self._ws(exclude=pl["target"], held=True)):
             return Outcome(False, "put_back_failed", {"step": "return", "error": pl.get("last_error")})
         ws = self._ws(exclude=pl["target"])
-        ok = (await self._line((face[0] - 40, face[1], pl["z_pull"]), ax, roll, ws)
-              and await self._line((face[0] + 2, face[1], face[2] + 6), ax, roll, ws))
+        ok = (await self._line((at(-40)[0], at(-40)[1], pl["z_pull"]), ax, roll, ws)
+              and await self._line(at(2, 6), ax, roll, ws))
         vac = await self._vacuum()
         if vac.get("phase") != "holding":
             return Outcome(False, "dropped", {"step": "put_back", "released_by": vac.get("released_by")})
@@ -943,6 +972,6 @@ class Handler:
             return Outcome(False, "put_back_failed", {"step": "push_in", "error": pl.get("last_error")})
         await self.gripper.open()
         await asyncio.sleep(0.5)
-        await self._line((face[0] - 60, face[1], face[2]), ax, roll, ws)
+        await self._line(at(-60), ax, roll, ws)
         self.plan = {}
         return Outcome(True)

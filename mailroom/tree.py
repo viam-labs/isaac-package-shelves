@@ -38,7 +38,7 @@ from py_trees.common import Status
 from . import recipient as rcp
 from .bt import AsyncAction, Check, Cursor, Gate
 from .model import (DROPPED, HOLDING, LOW_CONFIDENCE, NO_GRIP, NOT_TURNABLE, NOT_VISIBLE,
-                    NOTIFY_FAILED, PUT_BACK_FAILED, TOO_DEEP, TOO_HEAVY, TOO_SMALL, UNREACHABLE,
+                    NOTIFY_FAILED, PUT_BACK_FAILED, TOO_DEEP, TOO_HEAVY, TOO_SMALL, UNREACHABLE, UNREAD_TURNED,
                     UNREADABLE, Candidate, Outcome, Reading, Viewpoint)
 from .registry import Registry, key_for
 
@@ -280,7 +280,7 @@ class ReadHeld(AsyncAction):
                     best = r
             tried.append(view)
         self.ctx.reading = best
-        c.reason = LOW_CONFIDENCE if best is not None and best.ship_to else UNREADABLE
+        c.reason = UNREAD_TURNED
         return Outcome(True, evidence={"found": False, "tried": tried, "reason": c.reason})
 
 
@@ -368,7 +368,8 @@ class Escalate(AsyncAction):
             TOO_HEAVY: "no shipping label visible, and too heavy to hold by its face",
             NO_GRIP: "no shipping label visible, and the gripper couldn't seal on it",
             DROPPED: "DROPPED while turning it - please check the shelf and the floor",
-            PUT_BACK_FAILED: "turned to read it but couldn't put it back - it may be out of place"}
+            PUT_BACK_FAILED: "turned to read it but couldn't put it back - it may be out of place",
+            UNREAD_TURNED: "turned it to every side and still couldn't read who it's for"}
 
     async def run(self) -> Outcome:
         c = self.ctx.current
@@ -453,7 +454,14 @@ def _turnable(ctx: Context) -> bool:
     """Worth picking: its label isn't visible, a handler is configured, and an earlier sweep
     didn't already find it can't be turned (that is posted once and not retried)."""
     c = ctx.current
-    if ctx.handler is None or c.label_visible or c.reason not in ("", NOT_VISIBLE):
+    if ctx.handler is None:
+        return False
+    # no label seen; or a "label" seen and read in place without naming anyone, which is
+    # often print on the carton (live: "PARCEL POST" read as the shipping label) and needs
+    # the package around it measured to be picked
+    if c.label_visible and not (c.reason in (UNREADABLE, LOW_CONFIDENCE) and c.package):
+        return False
+    if not c.label_visible and c.reason not in ("", NOT_VISIBLE):
         return False
     e = ctx.registry.entries.get(ctx.registry.place_key(c))
     return not (e and e.reason in NOT_TURNABLE)

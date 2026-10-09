@@ -98,7 +98,8 @@ def _label_dir(slot: Dict[str, Any], yaw_deg: float) -> List[float]:
 
 def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
          shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None,
-         kinds: Optional[List[str]] = None, sideways: bool = True) -> List[Placement]:
+         kinds: Optional[List[str]] = None, sideways: bool = True,
+         turn_p: Optional[float] = None, away_p: float = 0.0) -> List[Placement]:
     """Choose `count` slots and put each on a shelf level, packed along the width.
 
     Test-setup filters (a scene for a demo or a gate; defaults leave the seeded layout
@@ -119,7 +120,10 @@ def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
     for slot in chosen:
         dx, dy, dz = slot["dims_mm"]
         flat = slot["label_face"] == "+z"
-        turned = (not flat) and rng.random() < SIDEWAYS_P and sideways
+        turned = (not flat) and rng.random() < (SIDEWAYS_P if turn_p is None else turn_p) and sideways
+        # label to the back (test-time, away_p > 0; the default draws nothing more, so the
+        # seeded layouts are unchanged)
+        away = (not flat) and (not turned) and away_p > 0 and rng.random() < away_p
         along, deep = (dy, dx) if turned else (dx, dy)
         options = []
         for s in targets:
@@ -151,11 +155,11 @@ def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
         y = setback + deep / 2
         jitter = rng.uniform(-YAW_JITTER_DEG, YAW_JITTER_DEG)
         # package local -y (its label face) looks out of the shelf front: yaw = facing + 90
-        yaw = s.facing_deg + 90.0 + jitter + (rng.choice((-90.0, 90.0)) if turned else 0.0)
+        yaw = s.facing_deg + 90.0 + jitter + (rng.choice((-90.0, 90.0)) if turned else 0.0) + (180.0 if away else 0.0)
         top = s.levels_mm[i]
         local = [round(x, 1), round(y, 1), round(top + DROP_MM, 1)]
         p = Placement(slot["name"], slot["kind"], s.name, i + 1, local, round(yaw % 360.0, 2),
-                      turned, _label_dir(slot, yaw))
+                      turned or away, _label_dir(slot, yaw))
         p.world_mm = [round(v, 1) for v in s.to_world(local)]
         out.append(p)
     return out
@@ -489,14 +493,15 @@ async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any
                   settle_s: float = 2.5, cell: Optional[spec.Cell] = None,
                   wear_scale: float = 1.0, layout: str = "tidy",
                   levels: Optional[List[int]] = None, kinds: Optional[List[str]] = None,
-                  sideways: bool = True, masses: str = "pool") -> Dict[str, Any]:
+                  sideways: bool = True, masses: str = "pool", turn_p: Optional[float] = None,
+                  away_p: float = 0.0) -> Dict[str, Any]:
     cell = cell or spec.load()
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
     if layout == "clutter":
         placements = plan_clutter(cell, pool, seed, count, shelves, levels, kinds)
     else:
-        placements = plan(cell, pool, seed, count, shelves, levels, kinds, sideways)
+        placements = plan(cell, pool, seed, count, shelves, levels, kinds, sideways, turn_p, away_p)
     restock_id = f"r{seed}-{int(time.time())}"
     rng = random.Random(seed * 7919 + 1)
     roster = labels.load_roster()
