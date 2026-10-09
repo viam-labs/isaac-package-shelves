@@ -217,7 +217,10 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),
              "env": {"VIAM_ISAAC_PYTHON": str(ISAAC_PYTHON)}},
-            {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh")},
+            # run.sh falls back to $VIAM_MODULE_DATA, where nothing is built for a local module:
+            # point it at the repo's assets (the stage and pool are built there)
+            {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh"),
+             "env": {"PKGSHELF_DATA": str(REPO / "assets")}},
         ],
         "components": components,
         "services": [

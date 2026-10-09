@@ -52,7 +52,9 @@ from .model import UNREACHABLE, Candidate, Frame, Outcome, Reading, Viewpoint  #
 CAM = "wrist-cam"
 CAM_THETA = -90.0           # measured (label_read.py): keeps the wrist image upright
 SURVEY_STANDOFF_MM = 300.0  # G3: scan poses at 250-350 mm
-LOOK_ABOVE_DECK_MM = 150.0
+LOOK_ABOVE_DECK_MM = 330.0     # eye height above the deck: over the packages, looking down
+LOOK_DOWN = 0.6                # look vector (1, 0, -0.6): ~31 deg down, sees top labels too
+MAX_EYE_Z_MM = 1500.0          # above this the planner can't place the wrist camera (live: 1640 failed)
 LABEL_SETBACK_MM = 45.0     # labels are 20-70 mm behind the shelf front
 BAY_MM = 300.0
 SETTLE_S = 0.4
@@ -129,7 +131,8 @@ def viewpoints(dks: List[Deck], levels=None, spacing_mm: float = 450.0) -> List[
         for i in range(n):
             y = d.y_min + (i + 0.5) * (d.y_max - d.y_min) / n
             out.append(Viewpoint(d.shelf, d.level, (d.front_x - SURVEY_STANDOFF_MM, y,
-                                                    d.top_z + LOOK_ABOVE_DECK_MM), (1.0, 0.0, 0.0)))
+                                                    min(d.top_z + LOOK_ABOVE_DECK_MM, MAX_EYE_Z_MM)),
+                                 _unit((1.0, 0.0, -LOOK_DOWN))))
     return out
 
 
