@@ -158,6 +158,8 @@ class IsKnown(AsyncAction):
 
 
 class LookAtLabel(AsyncAction):
+    timeout_s = 240.0            # several candidate views, each a planned move
+
     async def run(self) -> Outcome:
         out = await self.ctx.mover.look_at_label(self.ctx.current, self.ctx.config.standoff_mm)
         return out if out.ok else Outcome(False, UNREACHABLE, out.evidence)
@@ -168,9 +170,11 @@ class ReadLabel(AsyncAction):
         frame = await self.ctx.camera.capture(None)
         r = await self.ctx.reader.read(frame, self.ctx.current)
         self.ctx.reading = r
+        ev = {"tracking": r.tracking, "ship_to": [l[:40] for l in r.ship_to[:4]],
+              "symbols": {k: len(v) for k, v in r.symbols.items()}}
         if not r.tracking and not r.ship_to:
-            return Outcome(False, UNREADABLE)
-        return Outcome(True, evidence={"tracking": r.tracking, "lines": len(r.ship_to)})
+            return Outcome(False, UNREADABLE, ev)
+        return Outcome(True, evidence=ev)
 
 
 class Resolve(AsyncAction):
@@ -227,7 +231,8 @@ class Escalate(AsyncAction):
         self.ctx.stats[f"escalated_{reason}"] += 1
         if reason == UNREACHABLE:
             self.ctx.registry.mark_escalated(c, reason, posted=False)
-            return Outcome(True, evidence={"reason": reason})
+            return Outcome(True, evidence={"reason": reason, "posted": False, "level": c.level,
+                                           "position_mm": c.position_mm})
         posted = False
         if self.ctx.registry.should_escalate(c):
             msg = f":grey_question: Package at {self.ctx.where(c)}: {self.TEXT.get(reason, reason)}."

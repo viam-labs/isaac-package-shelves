@@ -170,10 +170,35 @@ class Mover:
     async def look_from(self, vp: Viewpoint) -> Outcome:
         return await self._look(vp.eye_mm, vp.look)
 
-    async def look_at_label(self, c: Candidate, standoff_mm: float) -> Outcome:
+    def label_views(self, c: Candidate, standoff_mm: float):
+        """Close views of a label, best first: square on, then tipped toward the arm (a
+        label on top of flat mail deep in a bay can't be seen from straight above: the
+        wrist can't get there), then further out. Live: square-on views of top labels
+        gave 'zero IK solutions' and 'pose too far'."""
         n = _unit(c.label_normal)
-        eye = [c.position_mm[i] + n[i] * standoff_mm for i in range(3)]
-        return await self._look(eye, [-x for x in n])
+        out = (-1.0, 0.0, 0.0)                       # toward the arm (shelves face -x)
+        seen = []
+        for d in (standoff_mm, 220.0, 300.0):
+            for tip in (0.0, 35.0, 50.0, 65.0):
+                t = math.radians(tip)
+                v = _unit([n[i] * math.cos(t) + out[i] * math.sin(t) for i in range(3)])
+                if sum(v[i] * n[i] for i in range(3)) < 0.3:   # too grazing to read
+                    continue
+                key = (round(d), tuple(round(x, 2) for x in v))
+                if key in seen:
+                    continue
+                seen.append(key)
+                yield d, tip, [c.position_mm[i] + v[i] * d for i in range(3)], [-x for x in v]
+
+    async def look_at_label(self, c: Candidate, standoff_mm: float) -> Outcome:
+        tried, last = 0, None
+        for d, tip, eye, look in self.label_views(c, standoff_mm):
+            tried += 1
+            out = await self._look(eye, look)
+            if out.ok:
+                return Outcome(True, evidence={"standoff_mm": d, "tip_deg": tip, "tries": tried})
+            last = out
+        return Outcome(False, UNREACHABLE, {"tries": tried, **(last.evidence if last else {})})
 
     async def stop(self) -> None:
         await self.arm.stop()
