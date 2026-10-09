@@ -40,7 +40,8 @@ from viam.components.camera import Camera as ViamCamera  # noqa: E402
 from viam.components.gripper import Gripper as ViamGripper  # noqa: E402
 from viam.components.arm import Arm  # noqa: E402
 from viam.media.utils.pil import viam_to_pil_image  # noqa: E402
-from viam.proto.common import Pose, PoseInFrame  # noqa: E402
+from viam.proto.common import (Geometry, GeometriesInFrame, Pose, PoseInFrame,  # noqa: E402
+                               RectangularPrism, Vector3, WorldState)
 from viam.robot.client import RobotClient  # noqa: E402
 from viam.rpc.dial import DialOptions  # noqa: E402
 from viam.services.motion import MotionClient  # noqa: E402
@@ -148,9 +149,59 @@ def _unit(v):
     return tuple(x / n for x in v)
 
 
+OBSTACLE_MARGIN_MM = 120.0     # beside a perceived label: the package is wider than its label
+LABEL_CLEAR_MM = 10.0          # an obstacle's face sits this far in front of the label
+
+
+def package_boxes(cands: List[Candidate], dks: List["Deck"]) -> List[dict]:
+    """Where the perceived packages are, as conservative world boxes for the planner.
+
+    A package is known by its label: for a front label, everything from the label back to
+    the shelf's back and from the deck up to just above the label; for a label on top, the
+    space under it down to the deck. The live cell showed why: with only the shelves in the
+    planner's world the cups pushed a carton aside while the camera read its label."""
+    decks = {(d.shelf, d.level): d for d in dks}
+    out = []
+    for c in cands:
+        d = decks.get((c.shelf, c.level))
+        if d is None:
+            continue
+        x, y, z = c.position_mm
+        w, h = (c.size_mm + [0.0, 0.0])[:2]
+        top_label = abs(c.label_normal[2]) > 0.7
+        half_w = max(w / 2 + OBSTACLE_MARGIN_MM, 150.0)
+        back = d.front_x + 610.0
+        if top_label:
+            x0, x1 = x - max(h / 2 + OBSTACLE_MARGIN_MM, 150.0), x + max(h / 2 + OBSTACLE_MARGIN_MM, 150.0)
+            z0, z1 = d.top_z, z + LABEL_CLEAR_MM
+        else:
+            x0, x1 = x - LABEL_CLEAR_MM, back
+            z0, z1 = d.top_z, z + h / 2 + 40.0
+        x0 = max(x0, d.front_x - 20.0)
+        if x1 - x0 < 5 or z1 - z0 < 5:
+            continue
+        out.append({"label": f"pkg-{c.id or len(out)}", "center": [(x0 + x1) / 2, y, (z0 + z1) / 2],
+                    "dims": [x1 - x0, 2 * half_w, z1 - z0]})
+    return out
+
+
+def world_state(boxes: List[dict]) -> Optional[WorldState]:
+    if not boxes:
+        return None
+    return WorldState(obstacles=[GeometriesInFrame(reference_frame="world", geometries=[
+        Geometry(center=Pose(x=b["center"][0], y=b["center"][1], z=b["center"][2], o_x=0, o_y=0, o_z=1, theta=0),
+                 box=RectangularPrism(dims_mm=Vector3(x=b["dims"][0], y=b["dims"][1], z=b["dims"][2])),
+                 label=b["label"]) for b in boxes])])
+
+
 class Mover:
-    def __init__(self, motion, arm):
+    def __init__(self, motion, arm, dks: Optional[List["Deck"]] = None):
         self.motion, self.arm = motion, arm
+        self.dks = dks or []
+        self.obstacles: List[dict] = []      # perceived packages (set_known)
+
+    def set_known(self, cands: List[Candidate]) -> None:
+        self.obstacles = package_boxes(cands, self.dks)
         self.pose: Optional[Tuple[tuple, tuple]] = None     # (eye, look) last commanded
 
     async def _look(self, eye, look) -> Outcome:
@@ -158,9 +209,9 @@ class Mover:
         pose = Pose(x=eye[0], y=eye[1], z=eye[2], o_x=look[0], o_y=look[1], o_z=look[2],
                     theta=CAM_THETA)
         try:
-            # Static obstacles (shelves, table, floor) are in the frame system. Packages are
-            # not passed: the camera stays in front of the shelf front, outside every package.
-            await self.motion.move(component_name=CAM,
+            # Shelves, table and floor are in the frame system; the packages perceived so far
+            # this sweep are passed as a WorldState (package_boxes).
+            await self.motion.move(component_name=CAM, world_state=world_state(self.obstacles),
                                    destination=PoseInFrame(reference_frame="world", pose=pose))
         except Exception as e:  # noqa: BLE001
             return Outcome(False, UNREACHABLE, {"error": str(e)[:200]})
@@ -169,7 +220,18 @@ class Mover:
         return Outcome(True)
 
     async def look_from(self, vp: Viewpoint) -> Outcome:
-        return await self._look(vp.eye_mm, vp.look)
+        """The survey view, else nearby ones: lower, then toward the shelf's middle (live: a
+        level-4 view at y=-305 was unreachable and the carton under it never seen)."""
+        x, y, z = vp.eye_mm
+        last = None
+        for dz, dy in ((0, 0), (-100, 0), (0, -0.4 * y), (-100, -0.4 * y), (-180, -0.6 * y)):
+            out = await self._look((x, y + dy, z + dz), vp.look)
+            if out.ok:
+                if dz or dy:
+                    out.evidence = {"moved_mm": [0, round(dy), dz]}
+                return out
+            last = out
+        return last
 
     def label_views(self, c: Candidate, standoff_mm: float):
         """Close views of a label, best first: square on, then tipped toward the arm (a
@@ -421,7 +483,7 @@ def ports_from_robot(robot: RobotClient, dks: List[Deck], labels: str = "", pack
                      motion: str = "motion") -> Dict[str, object]:
     """The ports from a client connection (mailroom/run.py). The service builds the same
     ports from its dependency clients instead."""
-    mover = Mover(MotionClient.from_robot(robot, motion), Arm.from_robot(robot, arm))
+    mover = Mover(MotionClient.from_robot(robot, motion), Arm.from_robot(robot, arm), dks)
     return dict(mover=mover, camera=Camera(ViamCamera.from_robot(robot, camera), mover),
                 perception=Perception(dks, VisionClient.from_robot(robot, labels) if labels else None,
                                       VisionClient.from_robot(robot, packages) if packages else None),

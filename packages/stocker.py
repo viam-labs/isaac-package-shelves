@@ -72,11 +72,17 @@ def _label_dir(slot: Dict[str, Any], yaw_deg: float) -> List[float]:
 
 
 def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
-         shelves: Optional[List[str]] = None) -> List[Placement]:
-    """Choose `count` slots and put each on a shelf level, packed along the width."""
+         shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None,
+         kinds: Optional[List[str]] = None, sideways: bool = True) -> List[Placement]:
+    """Choose `count` slots and put each on a shelf level, packed along the width.
+
+    Test-setup filters (a scene for a demo or a gate; defaults leave the seeded layout
+    unchanged): `levels` (1-based) to use, `kinds` slot-name prefixes to choose from
+    ("carton", "envelope", "mailer"), `sideways=False` to keep every label facing out."""
     rng = random.Random(seed)
     targets = [s for s in cell.shelves if not shelves or s.name in shelves]
-    chosen = rng.sample(pool, k=min(count, len(pool)))
+    source = [p for p in pool if not kinds or any(p["name"].startswith(k) for k in kinds)]
+    chosen = rng.sample(source, k=min(count, len(source)))
     # big things first, so they get space
     chosen.sort(key=lambda s: -s["dims_mm"][0] * s["dims_mm"][1])
     # free intervals along the width, per (shelf, level)
@@ -88,13 +94,15 @@ def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
     for slot in chosen:
         dx, dy, dz = slot["dims_mm"]
         flat = slot["label_face"] == "+z"
-        sideways = (not flat) and rng.random() < SIDEWAYS_P
-        along, deep = (dy, dx) if sideways else (dx, dy)
+        turned = (not flat) and rng.random() < SIDEWAYS_P and sideways
+        along, deep = (dy, dx) if turned else (dx, dy)
         options = []
         for s in targets:
             clears = s.clear_heights_mm()
             for i, top in enumerate(s.levels_mm):
                 if dz + HEADROOM_MM > clears[i] or deep + SETBACK_MM[1] > s.depth_mm:
+                    continue
+                if levels and (i + 1) not in levels:
                     continue
                 for lo, hi in free[(s.name, i)]:
                     if hi - lo >= along:
@@ -118,11 +126,11 @@ def plan(cell: spec.Cell, pool: List[Dict[str, Any]], seed: int, count: int,
         y = setback + deep / 2
         jitter = rng.uniform(-YAW_JITTER_DEG, YAW_JITTER_DEG)
         # package local -y (its label face) looks out of the shelf front: yaw = facing + 90
-        yaw = s.facing_deg + 90.0 + jitter + (rng.choice((-90.0, 90.0)) if sideways else 0.0)
+        yaw = s.facing_deg + 90.0 + jitter + (rng.choice((-90.0, 90.0)) if turned else 0.0)
         top = s.levels_mm[i]
         local = [round(x, 1), round(y, 1), round(top + DROP_MM, 1)]
         p = Placement(slot["name"], slot["kind"], s.name, i + 1, local, round(yaw % 360.0, 2),
-                      sideways, _label_dir(slot, yaw))
+                      turned, _label_dir(slot, yaw))
         p.world_mm = [round(v, 1) for v in s.to_world(local)]
         out.append(p)
     return out
@@ -449,14 +457,16 @@ async def _survey(do_command, placements, by_name, truth, clutter=None) -> List[
 async def restock(do_command: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
                   seed: int, count: int = 12, shelves: Optional[List[str]] = None,
                   settle_s: float = 2.5, cell: Optional[spec.Cell] = None,
-                  wear_scale: float = 1.0, layout: str = "tidy") -> Dict[str, Any]:
+                  wear_scale: float = 1.0, layout: str = "tidy",
+                  levels: Optional[List[int]] = None, kinds: Optional[List[str]] = None,
+                  sideways: bool = True) -> Dict[str, Any]:
     cell = cell or spec.load()
     pool = load_pool()
     by_name = {s["name"]: s for s in pool}
     if layout == "clutter":
         placements = plan_clutter(cell, pool, seed, count, shelves)
     else:
-        placements = plan(cell, pool, seed, count, shelves)
+        placements = plan(cell, pool, seed, count, shelves, levels, kinds, sideways)
     restock_id = f"r{seed}-{int(time.time())}"
     rng = random.Random(seed * 7919 + 1)
     roster = labels.load_roster()

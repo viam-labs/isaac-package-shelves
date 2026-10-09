@@ -129,3 +129,17 @@ def test_service_dependencies_never_include_ground_truth():
         ground_truth_parts({"ground_truth": ["reader"]})
     with pytest.raises(ValueError):
         ground_truth_parts({"ground_truth": ["everything"]})
+
+
+def test_perceived_packages_become_obstacles():
+    from mailroom.model import Candidate
+    from mailroom.viam_io import Deck, package_boxes
+    deck = Deck("shelf-a", 3, 900.0, 450.0, -457.0, 457.0)
+    front = Candidate("a", "shelf-a", 3, 1, [495.0, 0.0, 1000.0], [100.0, 150.0], True,
+                      label_normal=[-1.0, 0.0, 0.0])
+    top = Candidate("b", "shelf-a", 3, 2, [650.0, 200.0, 910.0], [100.0, 150.0], True,
+                    label_normal=[0.0, 0.0, 1.0])
+    f, t = package_boxes([front, top], [deck])
+    assert abs((f["center"][0] - f["dims"][0] / 2) - 485.0) < 1e-6       # face just in front of the label
+    assert f["center"][2] - f["dims"][2] / 2 == 900.0                      # from the deck up
+    assert t["center"][2] + t["dims"][2] / 2 == 920.0                      # top label: up to 10 mm above it

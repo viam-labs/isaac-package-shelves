@@ -14,7 +14,9 @@ Attributes:
 
 DoCommand:
   {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"], "wear": 1.0,
-                   "layout": "tidy" | "clutter"}
+                   "layout": "tidy" | "clutter",
+                   "levels": [3, 4], "kinds": ["carton"], "sideways": false}   (tidy only;
+                   test-setup filters, defaults keep the seeded layout)
       clutter: any yaw, tilted / on a side, packed tight, stacked 2-3 high, flat mail heaped
       -> the manifest: per package its recipient (from its label), shelf, level, planned
          and settled pose. Ground truth for scoring a reader; never an input to one.
@@ -94,11 +96,13 @@ class Stocker(Generic, EasyResource):
         except Exception:  # noqa: BLE001
             self.logger.exception("restock on start failed")
 
-    async def _restock(self, seed, count, shelves, wear=None, layout="tidy"):
+    async def _restock(self, seed, count, shelves, wear=None, layout="tidy", levels=None,
+                       kinds=None, sideways=True):
         async with self._lock:
             self._last = await stocker.restock(self._world.do_command, seed, count, shelves,
                                                wear_scale=self._wear if wear is None else wear,
-                                               layout=layout)
+                                               layout=layout, levels=levels, kinds=kinds,
+                                               sideways=sideways)
             self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
                              self._last["count"], self._last["all_ok"])
             return self._last
@@ -112,7 +116,10 @@ class Stocker(Generic, EasyResource):
                                        int(command.get("count", self._count)),
                                        [str(s) for s in shelves] if shelves else None,
                                        float(command.get("wear", self._wear)),
-                                       str(command.get("layout", "tidy")))
+                                       str(command.get("layout", "tidy")),
+                                       [int(l) for l in command.get("levels") or []] or None,
+                                       [str(k) for k in command.get("kinds") or []] or None,
+                                       bool(command.get("sideways", True)))
         if cmd == "manifest":
             return self._last or {"packages": []}
         if cmd == "obstacles":

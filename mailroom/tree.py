@@ -137,6 +137,8 @@ class CaptureLocate(AsyncAction):
         frame = await self.ctx.camera.capture(self.ctx.vp)
         found = await self.ctx.perception.locate(frame)
         self.ctx.merge(found)
+        if hasattr(self.ctx.mover, "set_known"):
+            self.ctx.mover.set_known(self.ctx.candidates)
         self.ctx.surveyed.add((self.ctx.vp.shelf, self.ctx.vp.level))
         return Outcome(True, evidence={"found": len(found)})
 
