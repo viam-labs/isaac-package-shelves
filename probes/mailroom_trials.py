@@ -30,6 +30,11 @@ DEFAULT = ["tidy:21:8:3,4,5", "clutter:22:8:3,4", "tidy:23:10:3,4,5", "clutter:2
            "tidy:25:8:3,4", "clutter:26:12:3,4,5"]
 
 
+# The sweep runs in package-buddy (viam:package-buddy, commands prefixed sweep_) since the
+# switch-over; --service mailroom --prefix "" drives the simulator's own mailroom service.
+SERVICE, PREFIX = "package-buddy-main", "sweep_"
+
+
 class Cell:
     """A connection that reconnects: WebRTC to the VM drops now and then, and the sweep runs
     on the machine regardless, so a dropped poll just reconnects and resumes from `since`."""
@@ -65,8 +70,10 @@ async def trial(cell: "Cell", layout: str, seed: int, count: int, levels, log: P
             self.name = name
 
         async def do_command(self, cmd):
+            if self.name == SERVICE:
+                cmd = {**cmd, "command": PREFIX + cmd["command"]}
             return await cell.call(self.name, cmd)
-    mr, st = _R("mailroom"), _R("stocker")
+    mr, st = _R(SERVICE), _R("stocker")
     r = await mr.do_command({"command": "reset", "client_id": "trials"})
     assert r.get("ok"), r
     res = await st.do_command({"command": "restock", "seed": seed, "count": count,
@@ -103,7 +110,10 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--trials", nargs="*", default=DEFAULT)
     ap.add_argument("--out", default=str(HERE.parent / ".scratch" / "mailroom" / f"trials-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"))
+    ap.add_argument("--service", default=SERVICE)
+    ap.add_argument("--prefix", default=PREFIX)
     a = ap.parse_args()
+    globals().update(SERVICE=a.service, PREFIX=a.prefix)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     robot = Cell()

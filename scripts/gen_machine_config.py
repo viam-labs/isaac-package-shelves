@@ -24,6 +24,8 @@ sys.path.insert(0, str(REPO / "shelf"))
 import spec  # noqa: E402
 
 ENGINE = Path.home() / "viam" / "wt-isaac-sim-xarm6"
+# viamrobotics/package-buddy: the shelf sweep (behavior tree) runs there since the switch-over
+PKG_BUDDY = Path.home() / "viam" / "package-buddy"
 ISAAC_PYTHON = Path.home() / "viam" / "isaac-arcade" / ".venv-isaac" / "bin" / "python"
 # vendored from viam-modules/viam-ufactory-xarm (Apache-2.0), arm/xarm6_kinematics.json
 XARM6_KINEMATICS = REPO / "assets" / "authored" / "xarm6_kinematics.json"
@@ -31,17 +33,23 @@ XARM6_KINEMATICS = REPO / "assets" / "authored" / "xarm6_kinematics.json"
 # Where things live on the machine that RUNS the cell. "local" is this workstation; "vm"
 # is the GCP GPU VM set up by scripts/cloud_vm/ (everything under /opt/pkgshelf).
 TARGETS = {
-    "local": {"repo": REPO, "engine": ENGINE, "isaac_python": ISAAC_PYTHON},
+    "local": {"repo": REPO, "engine": ENGINE, "isaac_python": ISAAC_PYTHON, "package_buddy": PKG_BUDDY},
     "vm": {"repo": Path("/opt/pkgshelf/isaac-package-shelf"),
            "engine": Path("/opt/pkgshelf/viam-isaac-sim"),
+           "package_buddy": Path("/opt/pkgshelf/package-buddy"),
            "isaac_python": Path("/opt/pkgshelf/isaac-venv/bin/python")},
 }
 ARM_PRIM = "/World/arm"
 D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
 ENGINE_NS = "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
-# mailroom ground-truth mode (opt-in, --mailroom-ground-truth perception[,reader]); empty = off
+# mailroom ground-truth mode (opt-in, --mailroom-ground-truth perception[,reader]); empty = off.
+# Only the simulator's own mailroom service has it (--sweep mailroom).
 MAILROOM_GROUND_TRUTH = []
+# Which service runs the sweep: "package-buddy" (viam:package-buddy, the robot's module) or
+# "mailroom" (this repo's mailroom/service_viam.py, with ground-truth mode)
+SWEEP = "package-buddy"
+PB_NS = "viam:package-buddy"
 # the gen1 detectors (docs/training-runs.md), served by tflite_cpu + mlmodel vision; None = off
 VISION_VERSION = "gen1"
 ORG_ID = "cc9e8c93-0789-4621-97f2-956b3a448621"
@@ -274,9 +282,14 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         ko = ins["keepout_mm"]
         components.append(fake("inspect-post", "world", ko["center"], box_geometry(ko["dims"], "inspect-post")))
     components += obstacle_components(cell)
-    # the mailroom's annotated view (mailroom/service_viam.py): what it found and read, live
-    components.append({"name": "mailroom-view", "api": "rdk:component:camera",
-                       "model": f"{CELL_NS}:mailroom-view", "attributes": {"mailroom": "mailroom"}})
+    if SWEEP == "mailroom":
+        # the mailroom's annotated view (mailroom/service_viam.py): what it found and read, live
+        components.append({"name": "mailroom-view", "api": "rdk:component:camera",
+                           "model": f"{CELL_NS}:mailroom-view", "attributes": {"mailroom": "mailroom"}})
+    else:
+        # package-buddy's display camera, its "sweep" source: what the sweep found and read
+        components.append({"name": "sweep-view", "api": "rdk:component:camera", "model": f"{PB_NS}:display",
+                           "attributes": {"service": "package-buddy-main", "stream": "sweep"}})
     return {
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),
@@ -285,7 +298,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             # point it at the repo's assets (the stage and pool are built there)
             {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh"),
              "env": {"PKGSHELF_DATA": str(REPO / "assets")}},
-        ] + ([{"type": "registry", "name": "tflite_cpu", "module_id": "viam:tflite_cpu", "version": "latest"}]
+        ] + ([{"type": "local", "name": "package-buddy",
+               "executable_path": str(REPO / "module" / "package_buddy_run.sh"),
+               "env": {"PKG_BUDDY_DIR": str(PKG_BUDDY)}}] if SWEEP == "package-buddy" else []) + ([{"type": "registry", "name": "tflite_cpu", "module_id": "viam:tflite_cpu", "version": "latest"}]
              if VISION_VERSION else []),
         "components": components,
         "services": [
@@ -293,24 +308,41 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             {"name": "stocker", "api": "rdk:service:generic", "model": f"{CELL_NS}:stocker",
              "attributes": {"world": "sim-world", "restock_on_start": cell.extras.get("restock_on_start", 1),
                             "count": 12}},
-            # the behavior tree (mailroom/); depends on hardware only, never the stocker
-            {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
-             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5],
-                            **({"labels_vision": "labels-vision", "packages_vision": "packages-vision"}
-                               if VISION_VERSION else {}),
-                            # pick-and-turn: packages whose label faces away are turned in
-                            # front of the inspection camera
-                            **({"inspect": {"camera": "inspect-cam",
-                                            "spot_mm": cell.extras["inspect"]["spot_mm"],
-                                            "camera_eye_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["mount_m"]],
-                                            "camera_target_mm": [v * 1000 for v in cell.extras["inspect"]["camera"]["target"]]}}
-                               if cell.extras.get("inspect") else {}),
-                            **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}},
+            sweep_service(cell),
         ] + vision_services(),
         **({"packages": [{"name": f"package-shelf-{m}", "package": f"{ORG_ID}/package-shelf-{m}",
                           "type": "ml_model", "version": VISION_VERSION} for m in ("labels", "packages")]}
            if VISION_VERSION else {}),
     }
+
+
+def sweep_service(cell) -> dict:
+    """The service that runs the behavior tree; it depends on hardware only, never the
+    stocker. package-buddy's: dry-run Slack, no DM inbox, the simulator's roster (the six
+    recipients' names, from this repo) instead of the Slack directory, the Isaac gripper's
+    vacuum telemetry as its grip sense."""
+    vision = {"labels_vision": "labels-vision", "packages_vision": "packages-vision"} if VISION_VERSION else {}
+    ins = cell.extras.get("inspect")
+    station = ({"camera": "inspect-cam", "spot_mm": ins["spot_mm"],
+                "camera_eye_mm": [v * 1000 for v in ins["camera"]["mount_m"]],
+                "camera_target_mm": [v * 1000 for v in ins["camera"]["target"]]} if ins else None)
+    if SWEEP == "package-buddy":
+        sweep = {"arm": "arm", "gripper": "gripper", "motion": "motion", "camera": "wrist-cam",
+                 "camera_frame": "wrist-cam", "camera_theta": -90.0, "hfov_deg": 90.0,
+                 "shelf": cell.station.shelf, "levels": [3, 4, 5], "standoff_mm": 150.0,
+                 "roster": str(REPO / "packages" / "roster.json"), "dry_run": True, **vision}
+        if station:
+            sweep["inspect"] = {**station, "camera_hfov_deg": ins["camera"].get("fov_deg", 50.0),
+                                "gripper_frame": "gripper", "grip_sense": "vacuum_telemetry",
+                                "heavy_margin": 2.0}
+        return {"name": "package-buddy-main", "api": "rdk:service:generic",
+                "model": f"{PB_NS}:package-buddy-main", "attributes": {"dm_inbox": False, "sweep": sweep}}
+    return {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
+            "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5], **vision,
+                           # pick-and-turn: packages whose label faces away are turned in
+                           # front of the inspection camera
+                           **({"inspect": station} if station else {}),
+                           **({"ground_truth": MAILROOM_GROUND_TRUTH} if MAILROOM_GROUND_TRUTH else {})}}
 
 
 def vision_services() -> list:
@@ -354,7 +386,7 @@ def retarget(obj, target: str):
     else:
         t = TARGETS[target]
         swaps = [(str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
-                 (str(REPO), str(t["repo"]))]
+                 (str(PKG_BUDDY), str(t["package_buddy"])), (str(REPO), str(t["repo"]))]
     if isinstance(obj, dict):
         return {k: retarget(v, target) for k, v in obj.items()}
     if isinstance(obj, list):
@@ -378,10 +410,15 @@ if __name__ == "__main__":
                     help="registry target: ISAAC_SIM_VERSION for the engine module")
     ap.add_argument("--mailroom-ground-truth", default="",
                     help="opt-in ground-truth mode for the mailroom service: perception[,reader]")
+    ap.add_argument("--sweep", choices=["package-buddy", "mailroom"], default=SWEEP,
+                    help="which service runs the behavior tree (ground-truth mode needs mailroom)")
     ap.add_argument("--no-vision", action="store_true",
                     help="leave out the trained detectors (the mailroom falls back to its placeholder)")
     a = ap.parse_args()
     MAILROOM_GROUND_TRUTH = [x for x in a.mailroom_ground_truth.split(",") if x]
+    SWEEP = a.sweep
+    if MAILROOM_GROUND_TRUTH and SWEEP != "mailroom":
+        ap.error("--mailroom-ground-truth needs --sweep mailroom")
     if a.no_vision:
         VISION_VERSION = None
     cfg = retarget(build(spec.load(Path(a.cell)), a.mock), a.target)

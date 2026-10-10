@@ -17,6 +17,14 @@
       }
     },
     {
+      "type": "local",
+      "name": "package-buddy",
+      "executable_path": "/opt/pkgshelf/isaac-package-shelf/module/package_buddy_run.sh",
+      "env": {
+        "PKG_BUDDY_DIR": "/opt/pkgshelf/package-buddy"
+      }
+    },
+    {
       "type": "registry",
       "name": "tflite_cpu",
       "module_id": "viam:tflite_cpu",
@@ -1477,11 +1485,12 @@
       }
     },
     {
-      "name": "mailroom-view",
+      "name": "sweep-view",
       "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:package-shelf:mailroom-view",
+      "model": "viam:package-buddy:display",
       "attributes": {
-        "mailroom": "mailroom"
+        "service": "package-buddy-main",
+        "stream": "sweep"
       }
     }
   ],
@@ -1502,35 +1511,52 @@
       }
     },
     {
-      "name": "mailroom",
+      "name": "package-buddy-main",
       "api": "rdk:service:generic",
-      "model": "build-on-viam-remote:package-shelf:mailroom",
+      "model": "viam:package-buddy:package-buddy-main",
       "attributes": {
-        "shelf": "shelf-a",
-        "levels": [
-          3,
-          4,
-          5
-        ],
-        "labels_vision": "labels-vision",
-        "packages_vision": "packages-vision",
-        "inspect": {
-          "camera": "inspect-cam",
-          "spot_mm": [
-            250.0,
-            150.0,
-            1150.0
+        "dm_inbox": false,
+        "sweep": {
+          "arm": "arm",
+          "gripper": "gripper",
+          "motion": "motion",
+          "camera": "wrist-cam",
+          "camera_frame": "wrist-cam",
+          "camera_theta": -90.0,
+          "hfov_deg": 90.0,
+          "shelf": "shelf-a",
+          "levels": [
+            3,
+            4,
+            5
           ],
-          "camera_eye_mm": [
-            250.0,
-            -285.0,
-            1150.0
-          ],
-          "camera_target_mm": [
-            250.0,
-            150.0,
-            1150.0
-          ]
+          "standoff_mm": 150.0,
+          "roster": "/opt/pkgshelf/isaac-package-shelf/packages/roster.json",
+          "dry_run": true,
+          "labels_vision": "labels-vision",
+          "packages_vision": "packages-vision",
+          "inspect": {
+            "camera": "inspect-cam",
+            "spot_mm": [
+              250.0,
+              150.0,
+              1150.0
+            ],
+            "camera_eye_mm": [
+              250.0,
+              -285.0,
+              1150.0
+            ],
+            "camera_target_mm": [
+              250.0,
+              150.0,
+              1150.0
+            ],
+            "camera_hfov_deg": 50,
+            "gripper_frame": "gripper",
+            "grip_sense": "vacuum_telemetry",
+            "heavy_margin": 2.0
+          }
         }
       }
     },
