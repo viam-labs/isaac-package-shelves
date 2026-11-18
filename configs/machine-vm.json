@@ -1492,6 +1492,28 @@
         "service": "package-buddy-main",
         "stream": "sweep"
       }
+    },
+    {
+      "name": "package-ledger",
+      "api": "rdk:component:sensor",
+      "model": "viam:package-buddy:ledger",
+      "attributes": {
+        "service": "package-buddy-main"
+      },
+      "service_configs": [
+        {
+          "type": "data_manager",
+          "attributes": {
+            "capture_methods": [
+              {
+                "method": "Readings",
+                "capture_frequency_hz": 1,
+                "additional_params": {}
+              }
+            ]
+          }
+        }
+      ]
     }
   ],
   "services": [
@@ -1516,6 +1538,7 @@
       "model": "viam:package-buddy:package-buddy-main",
       "attributes": {
         "dm_inbox": false,
+        "ledger": true,
         "sweep": {
           "arm": "arm",
           "gripper": "gripper",
@@ -1558,6 +1581,17 @@
             "heavy_margin": 2.0
           }
         }
+      }
+    },
+    {
+      "name": "data_manager",
+      "api": "rdk:service:data_manager",
+      "model": "rdk:builtin:builtin",
+      "attributes": {
+        "sync_interval_mins": 0.1,
+        "capture_disabled": false,
+        "sync_disabled": false,
+        "tags": []
       }
     },
     {

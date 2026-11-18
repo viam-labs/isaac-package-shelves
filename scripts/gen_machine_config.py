@@ -15,6 +15,7 @@ too. The same boxes are the stage's colliders (shelf/build_stage.py).
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from pathlib import Path
@@ -26,7 +27,11 @@ import spec  # noqa: E402
 ENGINE = Path.home() / "viam" / "wt-isaac-sim-xarm6"
 # viamrobotics/package-buddy: the shelf sweep (behavior tree) runs there since the switch-over
 PKG_BUDDY = Path.home() / "viam" / "package-buddy"
-ISAAC_PYTHON = Path.home() / "viam" / "isaac-arcade" / ".venv-isaac" / "bin" / "python"
+# The local Isaac 6.1 interpreter. PKGSHELF_ISAAC_PYTHON overrides it: the arcade venv's
+# viam-sdk is 0.80 and the engine needs 0.82, so locally an overlay venv
+# (.scratch/venv-isaac: viam-sdk 0.82 over the arcade's site-packages) stands in.
+ISAAC_PYTHON = Path(os.environ.get("PKGSHELF_ISAAC_PYTHON")
+                    or Path.home() / "viam" / "isaac-arcade" / ".venv-isaac" / "bin" / "python")
 # vendored from viam-modules/viam-ufactory-xarm (Apache-2.0), arm/xarm6_kinematics.json
 XARM6_KINEMATICS = REPO / "assets" / "authored" / "xarm6_kinematics.json"
 
@@ -290,6 +295,12 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         # package-buddy's display camera, its "sweep" source: what the sweep found and read
         components.append({"name": "sweep-view", "api": "rdk:component:camera", "model": f"{PB_NS}:display",
                            "attributes": {"service": "package-buddy-main", "stream": "sweep"}})
+        # the package ledger (package-buddy docs/package-ledger.md): one reading per change to
+        # a package; the sensor raises NoCaptureToStoreError when idle, so 1 Hz stores nothing
+        components.append({"name": "package-ledger", "api": "rdk:component:sensor", "model": f"{PB_NS}:ledger",
+                           "attributes": {"service": "package-buddy-main"},
+                           "service_configs": [{"type": "data_manager", "attributes": {"capture_methods": [
+                               {"method": "Readings", "capture_frequency_hz": 1, "additional_params": {}}]}}]})
     return {
         "modules": [
             {"type": "local", "name": "isaac-sim", "executable_path": str(ENGINE / "run.sh"),
@@ -309,7 +320,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
              "attributes": {"world": "sim-world", "restock_on_start": cell.extras.get("restock_on_start", 1),
                             "count": 12}},
             sweep_service(cell),
-        ] + vision_services(),
+        ] + ([{"name": "data_manager", "api": "rdk:service:data_manager", "model": "rdk:builtin:builtin",
+               "attributes": {"sync_interval_mins": 0.1, "capture_disabled": False, "sync_disabled": False,
+                              "tags": []}}] if SWEEP == "package-buddy" else []) + vision_services(),
         **({"packages": [{"name": f"package-shelf-{m}", "package": f"{ORG_ID}/package-shelf-{m}",
                           "type": "ml_model", "version": VISION_VERSION} for m in ("labels", "packages")]}
            if VISION_VERSION else {}),
@@ -336,7 +349,7 @@ def sweep_service(cell) -> dict:
                                 "gripper_frame": "gripper", "grip_sense": "vacuum_telemetry",
                                 "heavy_margin": 2.0}
         return {"name": "package-buddy-main", "api": "rdk:service:generic",
-                "model": f"{PB_NS}:package-buddy-main", "attributes": {"dm_inbox": False, "sweep": sweep}}
+                "model": f"{PB_NS}:package-buddy-main", "attributes": {"dm_inbox": False, "ledger": True, "sweep": sweep}}
     return {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5], **vision,
                            # pick-and-turn: packages whose label faces away are turned in
