@@ -8,7 +8,7 @@ const { chromium } = (await import(process.env.PLAYWRIGHT_DIR + '/playwright/ind
 import fs from 'node:fs';
 
 const [url, outDir, stopFile, maxS = '3600'] = process.argv.slice(2);
-const W = 1600, H = 900;
+const W = Number(process.env.REC_W || 1920), H = Number(process.env.REC_H || 1080);
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: outDir, size: { width: W, height: H } },
                                        colorScheme: 'light' });
