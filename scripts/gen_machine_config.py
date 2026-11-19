@@ -133,6 +133,65 @@ def inspect_props(cell: spec.Cell) -> list:
     return out
 
 
+TOOL_JSON = spec.GENERATED / "tool" / "tool.json"
+
+
+def fork_tool(cell: spec.Cell):
+    """The fork + bracket + D435 (shelf/build_tool.py), or None for the vacuum cell."""
+    if cell.extras.get("tool", {}).get("kind") != "fork":
+        return None
+    if not TOOL_JSON.exists():
+        raise SystemExit(f"{TOOL_JSON} missing: run shelf/build_tool.py")
+    return json.loads(TOOL_JSON.read_text())
+
+
+def fork_components(cell: spec.Cell, t: dict) -> list:
+    """The fork as a gripper (frame at the tine top, centred, mid-tine) and the D435 on
+    UFACTORY's bracket as the wrist camera."""
+    f = t["fork_frame_ee_mm"]
+    boxes = [{"label": b["label"], "center_mm": [round(c - o, 2) for c, o in zip(b["center_mm"], f)],
+              "dims_mm": b["dims_mm"]} for b in t["boxes_ee_mm"]]
+    # load rays: 1 mm above each tine's top face, looking up (EE -x is link6 +x), at the
+    # root, middle and tip of the tine
+    rays = []
+    for b in t["boxes_ee_mm"]:
+        if not b["label"].startswith("fork-tine"):
+            continue
+        cx, cy, cz = b["center_mm"]
+        top = cx - b["dims_mm"][0] / 2 - 1.0
+        for dz in (-90.0, 0.0, 90.0):
+            rays.append({"from_m": [-top / 1000, -cy / 1000, (cz + dz) / 1000],
+                         "along": [1.0, 0.0, 0.0], "distance_mm": 15.0})
+    cam = cell.extras.get("wrist_cam", {})
+    return [
+        {
+            "name": "gripper", "api": "rdk:component:gripper", "model": f"{ENGINE_NS}:gripper",
+            "attributes": {"world": "sim-world", "model": "fork", "parent_prim": f"{ARM_PRIM}/link6",
+                           "geometry": {"boxes": boxes}, "load_rays": rays},
+            "frame": {"parent": "arm", "translation": vec(f)},
+            "depends_on": ["arm"],
+        },
+        {
+            "name": "wrist-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
+            "attributes": {
+                "world": "sim-world", "parent_prim": f"{ARM_PRIM}/link6",
+                # a D435 (Isaac ships none: shelf/build_tool.py authors one to the
+                # datasheet) on UFACTORY's RealSense bracket; its colour stream is the
+                # wrist camera, 1920 x 1080 at 69.4 deg
+                "body_usd": t["camera_usd"], "body_camera": t["camera_prim"],
+                "body_local_position": t["camera_body_local_position_m"],
+                # the asset looks down its +x (like rsd455): onto link6's +z, upright
+                "body_local_orientation_rpy_deg": [0.0, -90.0, 180.0],
+                "width": 1920, "height": 1080, "depth": True,
+            },
+            # measured from the stage by probes/camera_frame.py once it has run; until then
+            # the bracket's nominal lens position
+            "frame": {"parent": "arm", **cam.get("viam_frame_fork", {"translation": vec(t["camera_rgb_ee_mm"])})},
+            "depends_on": ["arm"],
+        },
+    ]
+
+
 def build(cell: spec.Cell, mock: bool) -> dict:
     (ax, ay, az), arm_yaw = cell.arm_base_mm()
     stage = spec.GENERATED / "cell.usda"
@@ -144,7 +203,10 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     # (measured, probes/frames_check.py: 26 configurations, <= 0.04 mm, OV (0,0,1,180)
     # throughout), so on the Isaac side x and y change sign.
     cam = cell.extras.get("wrist_cam", {})
+    fork = fork_tool(cell)
     mount_mm = cam.get("mount_mm", [61.0, 0.0, 120.0])   # lens plane centre, Viam EE frame
+    if fork:   # the wrist lamp rides 10 mm in front of the D435's glass (lamp z is mount - 30)
+        mount_mm = [*fork["camera_front_ee_mm"][:2], fork["camera_front_ee_mm"][2] + 40.0]
     isaac_mount_m = [-mount_mm[0] / 1000, -mount_mm[1] / 1000, mount_mm[2] / 1000]
     # body box: 29 thick (across the case), 124 long, 26 deep along the tool, behind the lens
     # in the GRIPPER frame, which (like viam:ufactory:vacuum_gripper's) sits at the cup face
@@ -200,6 +262,11 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 # The SVA allows +-359 on these three; unclamped, the planner winds them up.
                 "joint_limits_deg": {"waist": [-180, 180], "forearm_rot": [-180, 180],
                                      "gripper_rot": [-180, 180]},
+                # the fork and the camera bracket: visuals and box colliders on link6,
+                # authored before the articulation (engine sim_manager._author_tool)
+                **({"tool": {"parent_prim": f"{ARM_PRIM}/link6", "usd_path": fork["usd"],
+                             "colliders": fork["colliders"], "mass_kg": fork["mass_kg"],
+                             "friction": cell.extras["tool"].get("friction", 0.6)}} if fork else {}),
             },
             "frame": {"parent": "world", "translation": vec((ax, ay, az)),
                       "orientation": ov_yaw(arm_yaw)},
@@ -252,6 +319,9 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             "depends_on": ["arm"],
         },
     ]
+    if fork:
+        components = [c for c in components if c["name"] not in ("gripper", "wrist-cam")] \
+            + fork_components(cell, fork)
     # Overview camera: behind and above the table, looking at the shelf the station faces.
     s = cell.shelf(cell.station.shelf)
     tx, ty, _ = s.to_world((0.0, s.depth_mm / 2, 0.0))
@@ -341,7 +411,8 @@ def sweep_service(cell) -> dict:
                 "camera_target_mm": [v * 1000 for v in ins["camera"]["target"]]} if ins else None)
     if SWEEP == "package-buddy":
         sweep = {"arm": "arm", "gripper": "gripper", "motion": "motion", "camera": "wrist-cam",
-                 "camera_frame": "wrist-cam", "camera_theta": -90.0, "hfov_deg": 90.0,
+                 "camera_frame": "wrist-cam", "camera_theta": -90.0,
+                 "hfov_deg": 69.4 if cell.extras.get("tool", {}).get("kind") == "fork" else 90.0,
                  "shelf": cell.station.shelf, "levels": [3, 4, 5], "standoff_mm": 150.0,
                  "roster": str(REPO / "packages" / "roster.json"), "dry_run": True, **vision}
         if station:
