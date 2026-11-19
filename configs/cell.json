@@ -242,6 +242,45 @@
           1.13
         ],
         "fov_deg": 40
+      },
+      "photo-slats": {
+        "position": [
+          -0.05,
+          -0.42,
+          1.32
+        ],
+        "target": [
+          0.5,
+          0.02,
+          1.05
+        ],
+        "fov_deg": 48
+      },
+      "photo-staging": {
+        "position": [
+          -0.55,
+          -0.05,
+          1.55
+        ],
+        "target": [
+          0.15,
+          -0.62,
+          0.88
+        ],
+        "fov_deg": 55
+      },
+      "photo-tags": {
+        "position": [
+          0.12,
+          0.1,
+          1.12
+        ],
+        "target": [
+          0.455,
+          0.0,
+          0.93
+        ],
+        "fov_deg": 40
       }
     },
     "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
@@ -251,6 +290,38 @@
       "roll_deg": 0.0,
       "mass_kg": 1.17,
       "friction": 0.6
+    },
+    "slats": {
+      "_doc": "1 x 1 in slats, 1 in apart, front to back on every deck (shelf/slats.py); every tag_every-th from the left carries an AprilTag 36h11 on its front end",
+      "size_mm": 25.4,
+      "pitch_mm": 50.8,
+      "count": 15,
+      "end_inset_mm": 5.0,
+      "tag_every": 6,
+      "tag_family": "36h11",
+      "fine_levels": [
+        3,
+        4
+      ]
+    },
+    "staging": {
+      "_doc": "The slatted staging stand beside the table (shelf/slats.py): slats run along y away from the arm (near_y on the arm side, where the tines enter); boxes come in along +x from the infeed and stop at the rail on the +x edge. Fork-reachable at near_y -450, slat top ~895 (planner, 2026-11-19).",
+      "center_x_mm": 190.0,
+      "near_y_mm": -450.0,
+      "far_y_mm": -800.0,
+      "count": 7,
+      "stand_top_mm": 870.0,
+      "rail_mm": [
+        20.0,
+        40.0
+      ],
+      "tag_base": 90
+    },
+    "infeed": {
+      "_doc": "The infeed belt: top level with the staging slats, running +x into the stand's -x edge",
+      "from_x_mm": -900.0,
+      "y_mm": -625.0,
+      "width_mm": 330.0
     }
   }
 }

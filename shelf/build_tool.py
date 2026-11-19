@@ -167,19 +167,26 @@ def build_d435(path: Path):
         cyl.CreateExtentAttr([Gf.Vec3f(-d / 2, -h / 2, -h / 2), Gf.Vec3f(d / 2, h / 2, h / 2)])
         UsdGeom.Xformable(cyl.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(-d / 2, y, 0))
         UsdShade.MaterialBindingAPI.Apply(cyl.GetPrim()).Bind(alu)
-    box_prim(st, "/Root/RSD435/Visual/face", (0.0005, 0, 0), (0.001, w - h * 0.6, h * 0.8), face)
+    # the front: a black glass faceplate over nearly the whole face (rounded ends kept
+    # aluminium), and behind it, seen from the front left to right: right IR imager,
+    # IR projector, left IR imager, RGB camera (the colour lens is OUTBOARD of the left
+    # imager: the datasheet's depth-to-colour extrinsic is +15 mm along the depth x axis)
+    box_prim(st, "/Root/RSD435/Visual/face", (0.0005, 0, 0), (0.001, w - h * 0.5, h * 0.84), face)
     li = D435["left_imager_y_mm"] / 1000
-    lenses = {"left_ir": li, "right_ir": li - 0.050, "projector": li - 0.025 + 0.008,
-              "rgb": D435["rgb_y_mm"] / 1000}
-    for name, y in lenses.items():
-        cyl = UsdGeom.Cylinder.Define(st, f"/Root/RSD435/Visual/lens_{name}")
-        cyl.CreateAxisAttr("X")
-        r = 0.0045 if name != "projector" else 0.0035
-        cyl.CreateRadiusAttr(r)
-        cyl.CreateHeightAttr(0.0012)
-        cyl.CreateExtentAttr([Gf.Vec3f(-0.0006, -r, -r), Gf.Vec3f(0.0006, r, r)])
-        UsdGeom.Xformable(cyl.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(0.0012, y, 0))
-        UsdShade.MaterialBindingAPI.Apply(cyl.GetPrim()).Bind(glass)
+    rim = material(st, "/Root/RSD435/Looks/Rim", (0.25, 0.25, 0.27), 0.3, 0.7)
+    proj = material(st, "/Root/RSD435/Looks/Projector", (0.12, 0.05, 0.05), 0.2, 0.2)
+    rgbm = material(st, "/Root/RSD435/Looks/RGB", (0.03, 0.04, 0.10), 0.05, 0.4)
+    lenses = {"left_ir": (li, 0.0035, glass), "right_ir": (li - 0.050, 0.0035, glass),
+              "projector": (li - 0.025, 0.0042, proj), "rgb": (D435["rgb_y_mm"] / 1000, 0.0038, rgbm)}
+    for name, (y, r, mat) in lenses.items():
+        for part, rr, dx, m in (("rim", r + 0.0012, 0.0011, rim), ("glass", r, 0.0014, mat)):
+            cyl = UsdGeom.Cylinder.Define(st, f"/Root/RSD435/Visual/{name}_{part}")
+            cyl.CreateAxisAttr("X")
+            cyl.CreateRadiusAttr(rr)
+            cyl.CreateHeightAttr(0.0004)
+            cyl.CreateExtentAttr([Gf.Vec3f(-0.0002, -rr, -rr), Gf.Vec3f(0.0002, rr, rr)])
+            UsdGeom.Xformable(cyl.GetPrim()).AddTranslateOp().Set(Gf.Vec3d(dx, y, 0))
+            UsdShade.MaterialBindingAPI.Apply(cyl.GetPrim()).Bind(m)
     # the colour camera: USD cameras look down -z with +y up; turn that onto +x, +z up
     cam = UsdGeom.Camera.Define(st, "/Root/RSD435/Camera_Color")
     rgb = D435["rgb"]
@@ -190,7 +197,7 @@ def build_d435(path: Path):
     cam.CreateVerticalApertureAttr(ha * rgb["height"] / rgb["width"])
     cam.CreateClippingRangeAttr(Gf.Vec2f(0.01, 100.0))
     x = UsdGeom.Xformable(cam.GetPrim())
-    x.AddTranslateOp().Set(Gf.Vec3d(0.0, lenses["rgb"], 0.0))
+    x.AddTranslateOp().Set(Gf.Vec3d(0.0, lenses["rgb"][0], 0.0))
     # -z -> +x and +y -> +z: rotate -90 about y then -90 about x (as rsd455's colour camera)
     x.AddOrientOp().Set(Gf.Quatf(0.5, 0.5, -0.5, -0.5))
     st.GetRootLayer().Save()

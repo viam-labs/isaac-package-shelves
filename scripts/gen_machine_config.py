@@ -23,6 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "shelf"))
 import spec  # noqa: E402
+import slats as slat_geom  # noqa: E402
 
 ENGINE = Path.home() / "viam" / "wt-isaac-sim-xarm6"
 # viamrobotics/package-buddy: the shelf sweep (behavior tree) runs there since the switch-over
@@ -96,6 +97,32 @@ def obstacle_components(cell: spec.Cell) -> list:
         for b in s.obstacle_boxes():
             comps.append(fake(f"{s.name}-{b['label']}", anchor, b["center"],
                               box_geometry(b["dims"], f"{s.name}-{b['label']}")))
+        # the slats: one box each on the decks the fork works (the tines are planned into
+        # the gaps between them), one bed box per deck elsewhere
+        if cell.extras.get("slats"):
+            fine = set(cell.extras["slats"].get("fine_levels", [])) if s.name == cell.station.shelf else set()
+            sl = slat_geom.shelf_slats(cell, s)
+            for lv in range(1, len(s.levels_mm) + 1):
+                deck = [b for b in sl if b["level"] == lv]
+                if lv in fine:
+                    for b in deck:
+                        comps.append(fake(f"{s.name}-{b['label']}", anchor, b["center"],
+                                          box_geometry(b["dims"], f"{s.name}-{b['label']}")))
+                else:
+                    xs = [b["center"][0] for b in deck]
+                    w = max(xs) - min(xs) + deck[0]["dims"][0]
+                    c = [(max(xs) + min(xs)) / 2, deck[0]["center"][1], deck[0]["center"][2]]
+                    comps.append(fake(f"{s.name}-slatbed-{lv}", anchor, c,
+                                      box_geometry([w, deck[0]["dims"][1], deck[0]["dims"][2]],
+                                                   f"{s.name}-slatbed-{lv}")))
+    st = slat_geom.staging(cell)
+    if st:
+        for b in st["slats"] + [st["rail"], st["stand"]]:
+            comps.append(fake(b["label"], "world", b["center"], box_geometry(b["dims"], b["label"])))
+    fd = slat_geom.infeed(cell)
+    if fd:
+        for b in (fd["belt"], fd["frame"]):
+            comps.append(fake(b["label"], "world", b["center"], box_geometry(b["dims"], b["label"])))
     t = cell.table_box_mm()
     comps.append(fake("table", "world", t["center"], box_geometry(t["dims"], "table"),
                       ov_yaw(t["yaw_deg"])))
