@@ -71,7 +71,23 @@
           }
         }
       },
-      "viam_frame_note": "measured by probes/camera_frame.py from the lens prim; regenerate after changing the mount"
+      "viam_frame_note": "measured by probes/camera_frame.py from the lens prim; regenerate after changing the mount",
+      "viam_frame_fork": {
+        "translation": {
+          "x": -67.5,
+          "y": 32.5,
+          "z": 28.0
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": -0.0,
+            "y": -1e-05,
+            "z": 1.0,
+            "th": -90.0
+          }
+        }
+      }
     },
     "photo_cams": {
       "photo-hero": {
@@ -281,6 +297,32 @@
           0.93
         ],
         "fov_deg": 40
+      },
+      "photo-infeed": {
+        "position": [
+          -0.95,
+          -1.55,
+          1.75
+        ],
+        "target": [
+          0.1,
+          -0.5,
+          0.98
+        ],
+        "fov_deg": 52
+      },
+      "photo-place": {
+        "position": [
+          0.05,
+          -1.05,
+          1.55
+        ],
+        "target": [
+          0.52,
+          -0.05,
+          1.08
+        ],
+        "fov_deg": 50
       }
     },
     "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",

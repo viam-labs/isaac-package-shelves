@@ -70,7 +70,7 @@ def shelf_tags(cell: spec.Cell) -> List[Dict]:
                         "shelf": s.name, "level": sl["level"], "slat": sl["index"],
                         "center_mm": list(s.to_world(face_local)),
                         "normal": _dir(s, (0.0, -1.0, 0.0)), "up": [0.0, 0.0, 1.0],
-                        "size_mm": c["size_mm"]})
+                        "size_mm": c["size_mm"], "tag_size_mm": round(c["size_mm"] * 0.8, 2)})
     return out
 
 
@@ -100,17 +100,22 @@ def staging(cell: spec.Cell) -> Dict | None:
             tags.append({"id": int(st.get("tag_base", 90)) + k // c["tag_every"],
                          "where": f"staging slat {k}", "shelf": "staging", "level": 0, "slat": k,
                          "center_mm": [x, near, top + sz / 2], "normal": [0.0, 1.0, 0.0],
-                         "up": [0.0, 0.0, 1.0], "size_mm": sz})
+                         "up": [0.0, 0.0, 1.0], "size_mm": sz, "tag_size_mm": round(sz * 0.8, 2)})
     lo, hi = min(xs) - sz / 2, max(xs) + sz / 2
     rail = st.get("rail_mm", [20.0, 40.0])                       # thickness, height above slats
-    rail_box = {"label": "staging-rail", "center": [hi + 10.0 + rail[0] / 2, (near + far) / 2,
-                                                     top + sz + rail[1] / 2 - 5.0],
-                "dims": [rail[0], abs(near - far), rail[1] + 10.0]}
-    stand = {"label": "staging-stand", "center": [(lo + hi) / 2 + 10.0, (near + far) / 2, top / 2],
-             "dims": [hi - lo + 40.0, abs(near - far) + 20.0, top]}
+    # the rail's inner face one gap past the last slat's edge (26 mm): an outer tine of a
+    # fork centred on the last-but-one slat clears it (Fable geometry review, finding 1)
+    rail_in = hi + float(st.get("rail_gap_mm", 26.0))
+    rail_box = {"label": "staging-rail", "center": [rail_in + rail[0] / 2, (near + far) / 2,
+                                                     (top + top + sz + rail[1]) / 2],
+                "dims": [rail[0], abs(near - far), sz + rail[1]]}      # stands on the stand
+    stand = {"label": "staging-stand", "center": [(lo - 2.0 + rail_in + rail[0]) / 2, (near + far) / 2, top / 2],
+             "dims": [rail_in + rail[0] - (lo - 2.0), abs(near - far) + 20.0, top]}
+    # fork centres whose outer tines (centre +-83.1) clear the belt and the rail
+    fork_x = [x for x in xs if x - 83.1 > lo + 2.0 and x + 83.1 < rail_in - 3.0]
     return {"slats": slats, "tags": tags, "rail": rail_box, "stand": stand,
             "slat_top_mm": top + sz, "x_range_mm": [lo, hi], "near_y_mm": near, "far_y_mm": far,
-            "slat_x_mm": xs}
+            "slat_x_mm": xs, "fork_x_mm": fork_x, "rail_x_mm": rail_in}
 
 
 def infeed(cell: spec.Cell) -> Dict | None:

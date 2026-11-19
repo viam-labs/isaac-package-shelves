@@ -32,7 +32,7 @@ TIP = 230.0 - MID_TINE
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--levels", default="3,4")
-    ap.add_argument("--ys", default="-280,-140,0,140,280")
+    ap.add_argument("--ys", default="-254,-152.4,-50.8,0,50.8,152.4,254")
     ap.add_argument("--z-above-deck", type=float, default=21.0)
     ap.add_argument("--shelf", default="shelf-a")
     ap.add_argument("--out", default=".scratch/reach.json")
@@ -51,7 +51,7 @@ async def main():
                     reference_frame="world", pose=Pose(x=x, y=y, z=z, o_x=1, o_y=0, o_z=0, theta=0)))
                 return True, round(time.time() - t0, 1), ""
             except Exception as e:  # noqa: BLE001
-                return False, round(time.time() - t0, 1), str(e)[-160:]
+                return False, round(time.time() - t0, 1), str(e)[-400:]
         for lv in [int(v) for v in a.levels.split(",")]:
             z = shelf.levels_mm[lv - 1] + a.z_above_deck
             for y in [float(v) for v in a.ys.split(",")]:

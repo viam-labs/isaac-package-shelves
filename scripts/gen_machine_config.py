@@ -185,10 +185,12 @@ def fork_components(cell: spec.Cell, t: dict) -> list:
         if not b["label"].startswith("fork-tine"):
             continue
         cx, cy, cz = b["center_mm"]
-        top = cx - b["dims_mm"][0] / 2 - 1.0
+        # 0.5 mm above the tine top, 2 mm long: a package RESTING on the tines, not one an
+        # inserted fork sits 4 mm under or one just set down on the slats (Fable finding 6)
+        top = cx - b["dims_mm"][0] / 2 - 0.5
         for dz in (-90.0, 0.0, 90.0):
             rays.append({"from_m": [-top / 1000, -cy / 1000, (cz + dz) / 1000],
-                         "along": [1.0, 0.0, 0.0], "distance_mm": 15.0})
+                         "along": [1.0, 0.0, 0.0], "distance_mm": 2.0})
     cam = cell.extras.get("wrist_cam", {})
     return [
         {
@@ -426,6 +428,27 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     }
 
 
+def fork_block(cell) -> dict | None:
+    """package-buddy's sweep.fork (sweep/fork.py): staging and shelf slat geometry, and the
+    fork centres the planner reached (probes/fork_reach.py, 2026-11-19), snapped to slats."""
+    if cell.extras.get("tool", {}).get("kind") != "fork" or not cell.extras.get("staging"):
+        return None
+    st = slat_geom.staging(cell)
+    s = cell.shelf(cell.station.shelf)
+    c = slat_geom.cfg(cell)
+    fine = [int(v) for v in c.get("fine_levels", [3, 4])]
+    ys = sorted(round(s.to_world((x, 0.0, 0.0))[1], 1) for x in slat_geom.across_offsets(c["count"], c["pitch_mm"]))
+    spots = cell.extras["tool"].get("spots") or {"3": [-254.0, -152.4, 152.4, 254.0], "4": [0.0, 152.4, 254.0]}
+    return {"staging": {"slat_x_mm": [round(x, 1) for x in st["fork_x_mm"]], "near_y_mm": st["near_y_mm"],
+                        "far_y_mm": st["far_y_mm"], "slat_top_mm": round(st["slat_top_mm"], 1),
+                        "rail_x_mm": round(st["rail_x_mm"], 1)},
+            "shelf": {"name": s.name, "front_x_mm": round(s.to_world((0.0, c["end_inset_mm"], 0.0))[0], 1),
+                      "slat_y_mm": ys,
+                      "levels": {str(lv): round(s.levels_mm[lv - 1] + c["size_mm"], 1) for lv in fine},
+                      "spots": {k: v for k, v in spots.items() if int(k) in fine}},
+            "tine": {"length_mm": 230.0, "mid_mm": 115.0, "thickness_mm": 16.0}}
+
+
 def sweep_service(cell) -> dict:
     """The service that runs the behavior tree; it depends on hardware only, never the
     stocker. package-buddy's: dry-run Slack, no DM inbox, the simulator's roster (the six
@@ -442,6 +465,11 @@ def sweep_service(cell) -> dict:
                  "hfov_deg": 69.4 if cell.extras.get("tool", {}).get("kind") == "fork" else 90.0,
                  "shelf": cell.station.shelf, "levels": [3, 4, 5], "standoff_mm": 150.0,
                  "roster": str(REPO / "packages" / "roster.json"), "dry_run": True, **vision}
+        fb = fork_block(cell)
+        if fb:
+            # a fork: no pick-and-turn; the infeed picks at staging and shelves on [3, 4]
+            sweep.update(fork=fb, turn=False, levels=sorted(int(k) for k in fb["shelf"]["levels"]))
+            station = None
         if station:
             sweep["inspect"] = {**station, "camera_hfov_deg": ins["camera"].get("fov_deg", 50.0),
                                 "gripper_frame": "gripper", "grip_sense": "vacuum_telemetry",
