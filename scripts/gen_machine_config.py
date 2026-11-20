@@ -251,6 +251,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "usd_stage": str(stage),
                 "ground": {"kind": "none"},  # the stage authors its own floor + collider
                 "boot_timeout_sec": 600,
+                "render_every": int(cell.extras.get("render_every", 1)),
                 # The package pool, all parked on the floor behind the station at boot; the
                 # stocker relabels and places them (packages/stocker.py).
                 "props": package_props() + inspect_props(cell),
@@ -361,7 +362,10 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                        "target": [tx / 1000, ty / 1000, 0.85], "width": 1280, "height": 720,
                        "fov_deg": 60.0},
     })
+    active = cell.extras.get("photo_cams_active")
     for name, pc in cell.extras.get("photo_cams", {}).items():
+        if active is not None and name not in active:
+            continue
         components.append({
             "name": name, "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
             "attributes": {"world": "sim-world", "position": pc["position"], "target": pc["target"],

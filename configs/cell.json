@@ -379,6 +379,13 @@
       "from_x_mm": -900.0,
       "y_mm": -625.0,
       "width_mm": 330.0
-    }
+    },
+    "photo_cams_active": [
+      "photo-hero",
+      "photo-infeed",
+      "photo-place"
+    ],
+    "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed",
+    "render_every": 1
   }
 }
