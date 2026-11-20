@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, "probes")
 sys.path.insert(0, ".")
+from viam.components.camera import Camera  # noqa: E402,F401  (registered before connecting)
 from viam.components.generic import Generic as GenericComponent  # noqa: E402
 from viam.services.generic import Generic  # noqa: E402
 from viam_client import connect  # noqa: E402
@@ -110,15 +111,20 @@ async def main():
         # label can't repeat a carton's
         names = [n for n in a.packages.split(",") if n] or [a.slot or next(
             (n for n in PREFER if n in man and fits(man[n])), None) or next(n for n, p in man.items() if fits(p))]
-        flat = [n for n in names if not n.startswith("carton")]
-        if flat:
-            await stocker.do_command({"command": "restock", "seed": 33, "count": len(flat), "layout": "tidy",
-                                      "levels": [2], "shelves": ["shelf-a"], "kinds": flat,
+        # anything asked for that the first dressing didn't label (flat mail, other cartons):
+        # a second dressing with another seed, so its labels can't repeat the first's
+        extra = [n for n in names if n not in man]
+        if extra:
+            await stocker.do_command({"command": "restock", "seed": 33, "count": len(extra), "layout": "tidy",
+                                      "levels": [2, 3], "shelves": ["shelf-a"], "kinds": extra,
                                       "sideways": False, "turn_p": 0.0, "away_p": 0.0})
             man.update({p["slot"]: p for p in (await stocker.do_command({"command": "manifest"})).get("packages", [])
-                        if p["slot"] in flat})
+                        if p["slot"] in extra})
             await world.do_command({"command": "place_props", "props": [
-                {"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True} for n in flat]})
+                {"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True} for n in extra]})
+            missing = [n for n in names if n not in man]
+            if missing:
+                raise SystemExit(f"couldn't dress {missing}")
         for slot in names:
             p = man[slot]
             w, d, h = p["dims_mm"]
@@ -167,8 +173,26 @@ async def main():
                     if q["state"] in ("idle", "error"):
                         log(f"infeed: {q['state']} {q.get('result')} {q.get('last_error')}")
                         break
+                result = q.get("result") or ""
             else:
-                await run_infeed(s, stop_after=a.stop_after)
+                result = await run_infeed(s, stop_after=a.stop_after) or ""
+            if "shelved" not in result and "flat mail" not in result:
+                # a failure: what the cameras saw, for the diagnosis
+                from viam.components.camera import Camera
+                shots = Path(a.stop).parent / "failures"
+                shots.mkdir(parents=True, exist_ok=True)
+                for cam in ("photo-infeed", "photo-place", "sweep-view"):
+                    try:
+                        imgs, _ = await Camera.from_robot(robot, cam).get_images(timeout=60)
+                        img = next(i for i in imgs if "depth" not in (i.name or ""))
+                        (shots / f"{slot}-{cam}.jpg").write_bytes(img.data)
+                    except Exception as e:  # noqa: BLE001
+                        log("couldn't save", cam, str(e)[:80])
+            if "shelved" not in result:
+                # not shelved (flat mail, or a failure): a person takes it off the staging slats
+                await world.do_command({"command": "place_props", "props": [
+                    {"name": slot, "position_mm": parks[slot], "yaw_deg": 0.0, "upright": True}]})
+                log(slot, "taken off the staging slats by hand:", result)
             pose = (await world.do_command({"command": "prop_poses", "names": [slot]})).get("props", {}).get(slot, {})
             log(slot, "now at", [round(v) for v in pose.get("position_mm", [])])
 

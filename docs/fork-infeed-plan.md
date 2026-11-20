@@ -247,3 +247,14 @@ These take precedence over §2–§4 and §7 where they differ.
    - the tine pitch in the stage is 51.4;
    - the wrist image is upright, and the tine tips are just out of view, as predicted.
 9. **R3 and R4 are filmed at nominal poses**: the sim has no pose error. Tag correction (F4) is a later gate. F7 is split: R4 is placement; tracking and spot reuse come after.
+
+## 9. Status after R1–R4 (2026-11-19, evening)
+
+- **Speed.** The pauses were the simulator, not the planner: plans take about 1.5 s. Twenty cameras at 1080p rendered on every physics step held the L4 sim to about 3–5 steps/s, and an arm path advances one tick per step.
+  - Configuring only the cameras the cell uses (`extras.photo_cams_active`) cut one infeed from about 15 minutes to 4.5.
+  - Rendering every 4th step (engine `render_every`) let a carried carton slide on the tines, twice in a row; it stays at 1.
+- **Straight moves** are one plan per line, halved only on refusal. All seven lines in a pick and place planned whole.
+- **The loaded carry** replays a stored joint path (engine `record`) when it starts from the same place with the same box size.
+- **Tags** (`package-buddy sweep/tags.py`): the staging and shelf tags locate their slats to within 0.7 mm of `cell.json`, with a spread of 0.3 mm or less. `tag_mode` stays `check` in the sim, where the shelf is exact; set it to `apply` on real hardware.
+- **After placing**, the infeed looks from the sweep's own viewpoint and stores what the sweep sees, so a later sweep knows the package without reading it again.
+- **Flat mail** (under 25 mm) is read and catalogued, then escalated as `hand_shelve`. The infeed can also wait for an arrival (`wait_s`).
