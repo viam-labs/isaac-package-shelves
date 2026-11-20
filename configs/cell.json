@@ -327,10 +327,10 @@
     },
     "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
     "tool": {
-      "_doc": "The wrist tool: fork_xarm850 on UFACTORY's RealSense bracket (MM0154) with a D435 (shelf/build_tool.py). roll_deg turns the stack about the tool axis (multiples of 90). mass_kg: aluminium fork (Q1 in docs/fork-infeed-plan.md).",
+      "_doc": "The wrist tool: fork_xarm850 (PLA, ~0.32 kg: 434 cm3 at 60% infill, Brandon 2026-11-19) on UFACTORY's RealSense bracket (MM0154) with a D435 (shelf/build_tool.py); the camera sits opposite the tines (confirmed by Brandon). roll_deg turns the stack about the tool axis (multiples of 90).",
       "kind": "fork",
       "roll_deg": 0.0,
-      "mass_kg": 1.17,
+      "mass_kg": 0.32,
       "friction": 0.6,
       "spots": {
         "3": [
