@@ -64,6 +64,33 @@ async def run_infeed(s, wait_s=0.0, stop_after=""):
             return q.get("result")
 
 
+TINE = "/World/arm/link6/arm_tool/collision/fork_tine_1"
+
+
+async def trace(world, slot, path):
+    """Fork and package poses at 2 Hz: the package in link6's frame, so a slide along the
+    tines (or off them) shows as a change there."""
+    import numpy as np
+    with open(path, "a") as f:
+        while True:
+            try:
+                pr = (await world.do_command({"command": "prim_poses", "paths": ["/World/arm/link6", TINE]}))["prims"]
+                pp = (await world.do_command({"command": "prop_poses", "names": [slot]}))["props"][slot]
+                L = pr["/World/arm/link6"]
+                R = np.column_stack([L["x_axis"], L["y_axis"], L["z_axis"]])
+                rel = R.T @ (np.asarray(pp["position_mm"]) - np.asarray(L["position_mm"]))
+                f.write(json.dumps({"t": round(time.time(), 2), "slot": slot, "pkg_world": [round(v, 1) for v in pp["position_mm"]],
+                                    "pkg_in_link6": [round(float(v), 1) for v in rel],
+                                    "tine_world": [round(v, 1) for v in pr[TINE]["position_mm"]],
+                                    "tool_axis": [round(v, 3) for v in L["z_axis"]]}) + "\n")
+                f.flush()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
+            await asyncio.sleep(0.5)
+
+
 async def sweep(s, n, levels):
     r = await s.do_command({"command": "sweep_start", "levels": levels, "client_id": "story"})
     if not r.get("ok"):
@@ -88,6 +115,8 @@ async def main():
     ap.add_argument("--wait", action="store_true", help="start the infeed first and let it wait for the arrival")
     ap.add_argument("--stop-after", default="")
     ap.add_argument("--no-run", action="store_true", help="stage the package only")
+    ap.add_argument("--rail-gap", type=float, default=2.0, help="the package stops this far short of the stop rail (mm)")
+    ap.add_argument("--trace", default="", help="log fork and package poses at 2 Hz to this JSONL")
     ap.add_argument("--lead-s", type=float, default=6.0, help="pause before the belt moves (recording lead-in)")
     a = ap.parse_args()
     cell = spec.load()
@@ -144,7 +173,7 @@ async def main():
             y = near - dy / 2
             z = feed["top_mm"] + st.DROP_MM
             x0 = feed["x_range_mm"][0] + wx / 2 + 40.0
-            x1 = stg["rail_x_mm"] - 2.0 - wx / 2
+            x1 = stg["rail_x_mm"] - a.rail_gap - wx / 2
             await world.do_command({"command": "place_props", "props": [
                 {"name": slot, "position_mm": [x0, y, z], "yaw_deg": yaw, "upright": True}]})
             log(f"on the infeed at x {x0:.0f}; riding to {x1:.0f} (the stop rail)")
@@ -175,7 +204,10 @@ async def main():
                         break
                 result = q.get("result") or ""
             else:
+                tracer = asyncio.get_running_loop().create_task(trace(world, slot, a.trace)) if a.trace else None
                 result = await run_infeed(s, stop_after=a.stop_after) or ""
+                if tracer:
+                    tracer.cancel()
             if "shelved" not in result and "flat mail" not in result:
                 # a failure: what the cameras saw, for the diagnosis
                 from viam.components.camera import Camera

@@ -185,8 +185,8 @@ def fork_components(cell: spec.Cell, t: dict) -> list:
         if not b["label"].startswith("fork-tine"):
             continue
         cx, cy, cz = b["center_mm"]
-        # 0.5 mm above the tine top, 2 mm long: a package RESTING on the tines, not one an
-        # inserted fork sits 4 mm under or one just set down on the slats (Fable finding 6)
+        # 0.5 mm above the tine top, 2 mm long: a package resting on the tines, not one set
+        # down on the slats 4.4 mm above them (the release check after lowering needs that)
         top = cx - b["dims_mm"][0] / 2 - 0.5
         for dz in (-90.0, 0.0, 90.0):
             rays.append({"from_m": [-top / 1000, -cy / 1000, (cz + dz) / 1000],
