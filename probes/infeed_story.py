@@ -82,7 +82,10 @@ async def trace(world, slot, path):
                 f.write(json.dumps({"t": round(time.time(), 2), "slot": slot, "pkg_world": [round(v, 1) for v in pp["position_mm"]],
                                     "pkg_in_link6": [round(float(v), 1) for v in rel],
                                     "tine_world": [round(v, 1) for v in pr[TINE]["position_mm"]],
-                                    "tool_axis": [round(v, 3) for v in L["z_axis"]]}) + "\n")
+                                    "tool_axis": [round(v, 3) for v in L["z_axis"]],
+                                    # the tines' sideways axis: its world z is the deck's roll
+                                    "x_axis": [round(v, 3) for v in L["x_axis"]],
+                                    "y_axis": [round(v, 3) for v in L["y_axis"]]}) + "\n")
                 f.flush()
             except asyncio.CancelledError:
                 raise
