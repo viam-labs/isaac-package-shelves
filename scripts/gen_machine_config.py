@@ -443,6 +443,9 @@ def fork_block(cell) -> dict | None:
                         "far_y_mm": st["far_y_mm"], "slat_top_mm": round(st["slat_top_mm"], 1),
                         "rail_x_mm": round(st["rail_x_mm"], 1)},
             "shelf": {"name": s.name, "front_x_mm": round(s.to_world((0.0, c["end_inset_mm"], 0.0))[0], 1),
+                      # the deck's y_min, where the sweep's bays start (package-buddy perception.py)
+                      "y_min_mm": round(min(s.to_world((-s.width_mm / 2, 0.0, 0.0))[1],
+                                            s.to_world((s.width_mm / 2, 0.0, 0.0))[1]), 1),
                       "slat_y_mm": ys,
                       "levels": {str(lv): round(s.levels_mm[lv - 1] + c["size_mm"], 1) for lv in fine},
                       "spots": {k: v for k, v in spots.items() if int(k) in fine}},
