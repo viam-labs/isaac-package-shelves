@@ -258,3 +258,14 @@ These take precedence over §2–§4 and §7 where they differ.
 - **Tags** (`package-buddy sweep/tags.py`): the staging and shelf tags locate their slats to within 0.7 mm of `cell.json`, with a spread of 0.3 mm or less. `tag_mode` stays `check` in the sim, where the shelf is exact; set it to `apply` on real hardware.
 - **After placing**, the infeed looks from the sweep's own viewpoint and stores what the sweep sees, so a later sweep knows the package without reading it again.
 - **Flat mail** (under 25 mm) is read and catalogued, then escalated as `hand_shelve`. The infeed can also wait for an arrival (`wait_s`).
+
+## 10. Reliability (2026-11-20)
+
+Runs are scored by how far the carton moves on the tines (`--trace`, `.scratch/fork-tools/score.py`), not by "shelved": a carton that slid 70 mm still counted as shelved, off-centre.
+
+- **The staging carton was invisible to the camera planner.** The swing to the shelf-tag look knocked it 65 mm along the slats. The pick, planned from the earlier measure, left it short on the tines and it fell off in the carry (1 of 6 runs). It is now an obstacle for the camera's moves from Measure to the pick (package-buddy f392689).
+- **Cartons slid only when watched.** With the page recorders streaming cameras, cartons walked 24–34 mm along the tines in the withdraw and up to 100 mm sideways in the carry, against 2–8 and 0–21 mm unwatched. Roll and pitch stayed under 4°, so tilt was not the cause.
+  - The cause was the engine's `_replay`: it advanced the path by wall-clock ticks and queued each target to the sim thread. When the sim loop slowed, a varying number of physics steps fell between targets, and the arm moved stop-go in sim time.
+  - The engine now walks paths from a physics callback, one target per physics step in sim time (engine 17fc3c0). Recorded drift is now 0–3 mm.
+  - The same cause explains §9's `render_every` slide. With the fix, rendering every 3rd step is safe and one infeed takes 176–202 s.
+- **Results:** 4 of 4 recorded runs with the fix at `render_every 1`, and 2 of 2 at `render_every 3`; drift 8 mm or less in every one. R3/R4 v4 are cut from the first `render_every 3` run.
