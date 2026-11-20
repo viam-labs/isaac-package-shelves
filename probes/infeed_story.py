@@ -43,10 +43,48 @@ def fits(p) -> bool:
     return w <= 300 and d <= 300 and 60 <= h <= 260 and p.get("mass_kg", 1.0) <= 3.0
 
 
+async def run_infeed(s, wait_s=0.0, stop_after=""):
+    r = await s.do_command({"command": "sweep_infeed", "stop_after": stop_after, "wait_s": wait_s, "client_id": "story"})
+    log("infeed:", r)
+    if not r.get("ok"):
+        return None
+    since = (await s.do_command({"command": "sweep_poll", "since": -1})).get("event_seq", 0)
+    t0 = time.time()
+    while True:
+        await asyncio.sleep(2.0)
+        q = await s.do_command({"command": "sweep_poll", "since": since})
+        for e in q.get("events", []):
+            since = max(since, e["seq"] + 1)
+            if e.get("flow") == "infeed":
+                log(f"  {e['leaf']}: {'ok' if e['ok'] else 'FAIL ' + str(e.get('reason'))} "
+                    f"{e.get('s', 0):.1f}s {json.dumps(e.get('evidence'), default=str)[:300]}")
+        if q["state"] in ("idle", "error"):
+            log(f"infeed {time.time() - t0:.0f}s: {q['state']} {q.get('result')} {q.get('last_error')}")
+            return q.get("result")
+
+
+async def sweep(s, n, levels):
+    r = await s.do_command({"command": "sweep_start", "levels": levels, "client_id": "story"})
+    if not r.get("ok"):
+        log(f"sweep {n} refused:", r)
+        return
+    t0 = time.time()
+    while True:
+        await asyncio.sleep(3)
+        p = await s.do_command({"command": "sweep_poll", "since": 10**9})
+        if p["state"] in ("idle", "error"):
+            log(f"sweep {n}: {time.time()-t0:.0f}s {p['state']} {p.get('result')}")
+            return
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("stop")
-    ap.add_argument("--slot", default="")
+    ap.add_argument("--slot", default="", help="one package (default: the first that fits)")
+    ap.add_argument("--packages", default="", help="several, one after another, e.g. carton_19,carton_03,envelope_01")
+    ap.add_argument("--sweeps", type=int, default=0, help="sweeps after the infeed (tracking)")
+    ap.add_argument("--take", default="", help="before the sweeps, take this placed package away (picked up)")
+    ap.add_argument("--wait", action="store_true", help="start the infeed first and let it wait for the arrival")
     ap.add_argument("--stop-after", default="")
     ap.add_argument("--no-run", action="store_true", help="stage the package only")
     ap.add_argument("--lead-s", type=float, default=6.0, help="pause before the belt moves (recording lead-in)")
@@ -68,57 +106,85 @@ async def main():
         man = {p["slot"]: p for p in (await stocker.do_command({"command": "manifest"})).get("packages", [])}
         await world.do_command({"command": "place_props", "props": [
             {"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True} for n in parks]})
-        slot = a.slot or next((n for n in PREFER if n in man and fits(man[n])), None) \
-            or next(n for n, p in man.items() if fits(p))
-        p = man[slot]
-        w, d, h = p["dims_mm"]
-        lab = p.get("label") or {}
-        log("package:", slot, f"{w:.0f} x {d:.0f} x {h:.0f} mm", p.get("mass_kg"), "kg,",
-            lab.get("recipient"), lab.get("tracking"))
-        # label toward the arm (+y): yaw 180 (yaw 270 faces it -x, the shelf front; measured
-        # in probes/ledger_story.py); then dims[0] runs along x, dims[1] along y
-        near = stg["near_y_mm"] - 25.0                 # its arm-side face: the heel clear of the camera
-        y = near - d / 2
-        z = feed["top_mm"] + st.DROP_MM
-        x0 = feed["x_range_mm"][0] + w / 2 + 40.0
-        x1 = stg["rail_x_mm"] - 2.0 - w / 2
-        await world.do_command({"command": "place_props", "props": [
-            {"name": slot, "position_mm": [x0, y, z], "yaw_deg": 180.0, "upright": True}]})
-        log(f"on the infeed at x {x0:.0f}; riding to {x1:.0f} (the stop rail)")
-        await asyncio.sleep(a.lead_s)
-
-        # 3. the belt: steps along +x
-        x, step = x0, 30.0
-        while x < x1:
-            x = min(x1, x + step)
+        # an envelope (flat mail, label on top): a second dressing, another seed, so its
+        # label can't repeat a carton's
+        names = [n for n in a.packages.split(",") if n] or [a.slot or next(
+            (n for n in PREFER if n in man and fits(man[n])), None) or next(n for n, p in man.items() if fits(p))]
+        flat = [n for n in names if not n.startswith("carton")]
+        if flat:
+            await stocker.do_command({"command": "restock", "seed": 33, "count": len(flat), "layout": "tidy",
+                                      "levels": [2], "shelves": ["shelf-a"], "kinds": flat,
+                                      "sideways": False, "turn_p": 0.0, "away_p": 0.0})
+            man.update({p["slot"]: p for p in (await stocker.do_command({"command": "manifest"})).get("packages", [])
+                        if p["slot"] in flat})
             await world.do_command({"command": "place_props", "props": [
-                {"name": slot, "position_mm": [x, y, z], "yaw_deg": 180.0, "upright": True}]})
-            await asyncio.sleep(0.12)
-        await asyncio.sleep(3.0)
-        pose = (await world.do_command({"command": "prop_poses", "names": [slot]})).get("props", {}).get(slot, {})
-        log("at the stop:", json.dumps(pose)[:200])
-        if a.no_run:
-            return
+                {"name": n, "position_mm": parks[n], "yaw_deg": 0.0, "upright": True} for n in flat]})
+        for slot in names:
+            p = man[slot]
+            w, d, h = p["dims_mm"]
+            lab = p.get("label") or {}
+            log("package:", slot, f"{w:.0f} x {d:.0f} x {h:.0f} mm", p.get("mass_kg"), "kg,",
+                lab.get("recipient"), lab.get("tracking"))
+            if a.wait:
+                r = await s.do_command({"command": "sweep_infeed", "wait_s": 240.0, "client_id": "story"})
+                log("infeed started first, waiting for the arrival:", r)
+                await asyncio.sleep(45.0)       # the arm takes its look over the staging area
+            # cartons: label toward the arm (+y), yaw 180 (yaw 270 faces it -x; measured in
+            # probes/ledger_story.py): dims[0] runs along x, dims[1] along y. Flat mail lies
+            # label up, its long side along y.
+            yaw = 180.0 if slot.startswith("carton") else 90.0
+            wx, dy = (w, d) if yaw == 180.0 else (d, w)
+            near = stg["near_y_mm"] - 25.0             # its arm-side face: the heel clear of the camera
+            y = near - dy / 2
+            z = feed["top_mm"] + st.DROP_MM
+            x0 = feed["x_range_mm"][0] + wx / 2 + 40.0
+            x1 = stg["rail_x_mm"] - 2.0 - wx / 2
+            await world.do_command({"command": "place_props", "props": [
+                {"name": slot, "position_mm": [x0, y, z], "yaw_deg": yaw, "upright": True}]})
+            log(f"on the infeed at x {x0:.0f}; riding to {x1:.0f} (the stop rail)")
+            await asyncio.sleep(a.lead_s)
+            x, step = x0, 30.0                         # the belt: steps along +x
+            while x < x1:
+                x = min(x1, x + step)
+                await world.do_command({"command": "place_props", "props": [
+                    {"name": slot, "position_mm": [x, y, z], "yaw_deg": yaw, "upright": True}]})
+                await asyncio.sleep(0.12)
+            await asyncio.sleep(3.0)
+            pose = (await world.do_command({"command": "prop_poses", "names": [slot]})).get("props", {}).get(slot, {})
+            log("at the stop:", [round(v) for v in pose.get("position_mm", [])])
+            if a.no_run:
+                continue
+            if a.wait:
+                since = (await s.do_command({"command": "sweep_poll", "since": -1})).get("event_seq", 0)
+                while True:
+                    await asyncio.sleep(2.0)
+                    q = await s.do_command({"command": "sweep_poll", "since": since})
+                    for e in q.get("events", []):
+                        since = max(since, e["seq"] + 1)
+                        if e.get("flow") == "infeed":
+                            log(f"  {e['leaf']}: {'ok' if e['ok'] else 'FAIL ' + str(e.get('reason'))} "
+                                f"{e.get('s', 0):.1f}s {json.dumps(e.get('evidence'), default=str)[:300]}")
+                    if q["state"] in ("idle", "error"):
+                        log(f"infeed: {q['state']} {q.get('result')} {q.get('last_error')}")
+                        break
+            else:
+                await run_infeed(s, stop_after=a.stop_after)
+            pose = (await world.do_command({"command": "prop_poses", "names": [slot]})).get("props", {}).get(slot, {})
+            log(slot, "now at", [round(v) for v in pose.get("position_mm", [])])
 
-        # 4. the infeed
-        r = await s.do_command({"command": "sweep_infeed", "stop_after": a.stop_after, "client_id": "story"})
-        log("infeed:", r)
-        if not r.get("ok"):
-            return
-        since, t0 = 10**9, time.time()
-        first = await s.do_command({"command": "sweep_poll", "since": -1})
-        since = first.get("event_seq", 0)
-        while True:
-            await asyncio.sleep(2.0)
-            q = await s.do_command({"command": "sweep_poll", "since": since})
-            for e in q.get("events", []):
-                since = max(since, e["seq"] + 1)
-                if e.get("flow") == "infeed" or e.get("leaf") in ("control",):
-                    log(f"  {e['leaf']}: {'ok' if e['ok'] else 'FAIL ' + str(e.get('reason'))} "
-                        f"{e.get('s', 0):.1f}s {json.dumps(e.get('evidence'), default=str)[:300]}")
-            if q["state"] in ("idle", "error"):
-                log(f"infeed {time.time() - t0:.0f}s: {q['state']} {q.get('result')} {q.get('last_error')}")
-                break
+        if a.sweeps:
+            await asyncio.sleep(5)
+            if a.take:
+                await world.do_command({"command": "place_props", "props": [
+                    {"name": a.take, "position_mm": parks[a.take], "yaw_deg": 0.0, "upright": True}]})
+                log("collected:", a.take)
+                await asyncio.sleep(5)
+            levels = [3, 4]
+            for n in range(1, a.sweeps + 1):
+                await sweep(s, n, levels)
+                pk = (await s.do_command({"command": "ledger_packages"}))["packages"]
+                log(f"after sweep {n}:", [(x["status"], x.get("recipient", ""), x.get("level"), x.get("bay"),
+                                           x.get("detail", "")) for x in pk])
         pk = (await s.do_command({"command": "ledger_packages"}))["packages"]
         log("ledger:", [(x["status"], x.get("recipient", ""), x.get("shelf"), x.get("level"), x.get("bay")) for x in pk])
         await asyncio.sleep(8)

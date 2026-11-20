@@ -449,7 +449,13 @@ def fork_block(cell) -> dict | None:
                       "slat_y_mm": ys,
                       "levels": {str(lv): round(s.levels_mm[lv - 1] + c["size_mm"], 1) for lv in fine},
                       "spots": {k: v for k, v in spots.items() if int(k) in fine}},
-            "tine": {"length_mm": 230.0, "mid_mm": 115.0, "thickness_mm": 16.0}}
+            "tine": {"length_mm": 230.0, "mid_mm": 115.0, "thickness_mm": 16.0},
+            # the AprilTags each place is located by (shelf/slats.py): id -> centre, world mm
+            "tags": {"staging": {str(t["id"]): [round(v, 1) for v in t["center_mm"]] for t in st["tags"]},
+                     **{str(lv): {str(t["id"]): [round(v, 1) for v in t["center_mm"]]
+                                  for t in slat_geom.shelf_tags(cell) if t["shelf"] == s.name and t["level"] == lv}
+                        for lv in fine}},
+            "tag_mode": cell.extras.get("tool", {}).get("tag_mode", "check")}
 
 
 def sweep_service(cell) -> dict:
