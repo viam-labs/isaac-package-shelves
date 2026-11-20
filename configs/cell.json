@@ -380,11 +380,9 @@
       "width_mm": 330.0
     },
     "photo_cams_active": [
-      "photo-hero",
-      "photo-infeed",
-      "photo-place"
+      "photo-hero"
     ],
-    "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed",
+    "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed (photo-infeed, photo-place: only for the R3/R4 close-up recordings)",
     "render_every": 3
   }
 }

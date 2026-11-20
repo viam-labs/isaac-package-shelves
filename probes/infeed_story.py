@@ -121,6 +121,9 @@ async def main():
     ap.add_argument("--rail-gap", type=float, default=2.0, help="the package stops this far short of the stop rail (mm)")
     ap.add_argument("--trace", default="", help="log fork and package poses at 2 Hz to this JSONL")
     ap.add_argument("--lead-s", type=float, default=6.0, help="pause before the belt moves (recording lead-in)")
+    ap.add_argument("--rec-file", default="", help="touch this before --rec-before goes on the belt (a recorder waits for it)")
+    ap.add_argument("--rec-before", default="", help="the package the recording starts with")
+    ap.add_argument("--rec-lead-s", type=float, default=20.0, help="after touching --rec-file: the recorder's start-up")
     a = ap.parse_args()
     cell = spec.load()
     stg, feed = slats.staging(cell), slats.infeed(cell)
@@ -163,6 +166,10 @@ async def main():
             lab = p.get("label") or {}
             log("package:", slot, f"{w:.0f} x {d:.0f} x {h:.0f} mm", p.get("mass_kg"), "kg,",
                 lab.get("recipient"), lab.get("tracking"))
+            if a.rec_file and slot == a.rec_before:
+                Path(a.rec_file).touch()
+                log("recording from here")
+                await asyncio.sleep(a.rec_lead_s)
             if a.wait:
                 r = await s.do_command({"command": "sweep_infeed", "wait_s": 240.0, "client_id": "story"})
                 log("infeed started first, waiting for the arrival:", r)

@@ -352,16 +352,6 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     if fork:
         components = [c for c in components if c["name"] not in ("gripper", "wrist-cam")] \
             + fork_components(cell, fork)
-    # Overview camera: behind and above the table, looking at the shelf the station faces.
-    s = cell.shelf(cell.station.shelf)
-    tx, ty, _ = s.to_world((0.0, s.depth_mm / 2, 0.0))
-    ex, ey, _ = s.to_world((-900.0, -1900.0, 0.0))
-    components.append({
-        "name": "overview-cam", "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
-        "attributes": {"world": "sim-world", "position": [ex / 1000, ey / 1000, 1.9],
-                       "target": [tx / 1000, ty / 1000, 0.85], "width": 1280, "height": 720,
-                       "fov_deg": 60.0},
-    })
     active = cell.extras.get("photo_cams_active")
     for name, pc in cell.extras.get("photo_cams", {}).items():
         if active is not None and name not in active:

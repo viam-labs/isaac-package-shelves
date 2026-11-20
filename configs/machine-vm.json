@@ -45,6 +45,7 @@
           "kind": "none"
         },
         "boot_timeout_sec": 600,
+        "render_every": 3,
         "props": [
           {
             "name": "carton_01",
@@ -525,48 +526,6 @@
               0.85,
               0.003
             ]
-          },
-          {
-            "name": "inspect_post",
-            "type": "cube",
-            "size": 1.0,
-            "fixed": true,
-            "position": [
-              0.25,
-              -0.285,
-              0.94
-            ],
-            "scale": [
-              0.04,
-              0.04,
-              0.38
-            ],
-            "color": [
-              0.55,
-              0.56,
-              0.58
-            ]
-          },
-          {
-            "name": "inspect_clamp",
-            "type": "cube",
-            "size": 1.0,
-            "fixed": true,
-            "position": [
-              0.25,
-              -0.275,
-              0.756
-            ],
-            "scale": [
-              0.09,
-              0.07,
-              0.012
-            ],
-            "color": [
-              0.12,
-              0.12,
-              0.13
-            ]
           }
         ],
         "lighting": {
@@ -578,20 +537,9 @@
               "radius_m": 0.015,
               "parent_prim": "/World/arm/link6",
               "local_position": [
-                -0.061,
+                0.0675,
                 -0.0,
-                0.09
-              ]
-            },
-            {
-              "name": "inspect-lamp",
-              "kind": "sphere",
-              "radius_m": 0.05,
-              "intensity": 30000.0,
-              "local_position": [
-                0.25,
-                -0.18,
-                1.38
+                0.038000000000000006
               ]
             }
           ]
@@ -634,6 +582,92 @@
             -180,
             180
           ]
+        },
+        "tool": {
+          "parent_prim": "/World/arm/link6",
+          "usd_path": "/opt/pkgshelf/isaac-package-shelf/assets/generated/tool/fork_tool.usda",
+          "colliders": [
+            {
+              "label": "fork-plate",
+              "center_m": [
+                -0.0,
+                -0.0,
+                0.012
+              ],
+              "dims_m": [
+                0.08,
+                0.18619999999999998,
+                0.018
+              ]
+            },
+            {
+              "label": "fork-tine-0",
+              "center_m": [
+                -0.032,
+                0.07709999999999999,
+                0.136
+              ],
+              "dims_m": [
+                0.016,
+                0.012,
+                0.23
+              ]
+            },
+            {
+              "label": "fork-tine-1",
+              "center_m": [
+                -0.032,
+                0.0257,
+                0.136
+              ],
+              "dims_m": [
+                0.016,
+                0.012,
+                0.23
+              ]
+            },
+            {
+              "label": "fork-tine-2",
+              "center_m": [
+                -0.032,
+                -0.0257,
+                0.136
+              ],
+              "dims_m": [
+                0.016,
+                0.012,
+                0.23
+              ]
+            },
+            {
+              "label": "fork-tine-3",
+              "center_m": [
+                -0.032,
+                -0.07709999999999999,
+                0.136
+              ],
+              "dims_m": [
+                0.016,
+                0.012,
+                0.23
+              ]
+            },
+            {
+              "label": "wrist-cam-body",
+              "center_m": [
+                0.0675,
+                -0.0,
+                0.0155
+              ],
+              "dims_m": [
+                0.025,
+                0.09,
+                0.025
+              ]
+            }
+          ],
+          "mass_kg": 1.17,
+          "friction": 0.6
         }
       },
       "frame": {
@@ -660,49 +694,255 @@
       "model": "build-on-viam-remote:isaac-sim:gripper",
       "attributes": {
         "world": "sim-world",
-        "model": "as1200",
+        "model": "fork",
         "parent_prim": "/World/arm/link6",
-        "offset": [
-          0.0,
-          0.0,
-          0.165
-        ],
-        "vacuum_length_mm": 48.0,
-        "extra_geometries": [
-          {
-            "label": "wrist-cam-body",
-            "center_mm": [
-              61.0,
-              0.0,
-              -58.0
-            ],
-            "dims_mm": [
-              29.0,
-              124.0,
-              26.0
-            ]
-          }
-        ],
-        "vacuum_model": {
-          "retained": {
-            "carton": 0.6,
-            "envelope": 0.85,
-            "mailer": 0.95
-          },
-          "friction": 0.5,
-          "max_angle_deg": 20,
-          "conform_mm": 6,
-          "reach_mm": 12,
-          "window_s": 0.1
+        "geometry": {
+          "boxes": [
+            {
+              "label": "fork-plate",
+              "center_mm": [
+                -24.0,
+                0.0,
+                -124.0
+              ],
+              "dims_mm": [
+                80.0,
+                186.2,
+                18.0
+              ]
+            },
+            {
+              "label": "fork-tine-0",
+              "center_mm": [
+                8.0,
+                -77.1,
+                0.0
+              ],
+              "dims_mm": [
+                16.0,
+                12.0,
+                230.0
+              ]
+            },
+            {
+              "label": "fork-tine-1",
+              "center_mm": [
+                8.0,
+                -25.7,
+                0.0
+              ],
+              "dims_mm": [
+                16.0,
+                12.0,
+                230.0
+              ]
+            },
+            {
+              "label": "fork-tine-2",
+              "center_mm": [
+                8.0,
+                25.7,
+                0.0
+              ],
+              "dims_mm": [
+                16.0,
+                12.0,
+                230.0
+              ]
+            },
+            {
+              "label": "fork-tine-3",
+              "center_mm": [
+                8.0,
+                77.1,
+                0.0
+              ],
+              "dims_mm": [
+                16.0,
+                12.0,
+                230.0
+              ]
+            },
+            {
+              "label": "wrist-cam-body",
+              "center_mm": [
+                -91.5,
+                0.0,
+                -120.5
+              ],
+              "dims_mm": [
+                25.0,
+                90.0,
+                25.0
+              ]
+            }
+          ]
         },
-        "shear_force_limit": 5000.0
+        "load_rays": [
+          {
+            "from_m": [
+              -0.0235,
+              0.07709999999999999,
+              0.046
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              0.07709999999999999,
+              0.136
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              0.07709999999999999,
+              0.226
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              0.0257,
+              0.046
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              0.0257,
+              0.136
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              0.0257,
+              0.226
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.0257,
+              0.046
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.0257,
+              0.136
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.0257,
+              0.226
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.07709999999999999,
+              0.046
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.07709999999999999,
+              0.136
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          },
+          {
+            "from_m": [
+              -0.0235,
+              -0.07709999999999999,
+              0.226
+            ],
+            "along": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "distance_mm": 2.0
+          }
+        ]
       },
       "frame": {
         "parent": "arm",
         "translation": {
-          "x": 0,
-          "y": 0,
-          "z": 165.0
+          "x": 24.0,
+          "y": 0.0,
+          "z": 136.0
         }
       },
       "depends_on": [
@@ -716,34 +956,34 @@
       "attributes": {
         "world": "sim-world",
         "parent_prim": "/World/arm/link6",
-        "body_usd": "/opt/pkgshelf/isaac-package-shelf/assets/mirror/Sensors/Intel/RealSense/rsd455.usd",
-        "body_camera": "RSD455/Camera_OmniVision_OV9782_Color",
+        "body_usd": "/opt/pkgshelf/isaac-package-shelf/assets/generated/tool/rsd435.usda",
+        "body_camera": "RSD435/Camera_Color",
         "body_local_position": [
-          -0.061,
+          0.0675,
           -0.0,
-          0.12
+          0.028
         ],
         "body_local_orientation_rpy_deg": [
           0.0,
           -90.0,
           180.0
         ],
-        "width": 1280,
-        "height": 720,
+        "width": 1920,
+        "height": 1080,
         "depth": true
       },
       "frame": {
         "parent": "arm",
         "translation": {
-          "x": 61.0,
-          "y": -11.5,
-          "z": 120.0
+          "x": -67.5,
+          "y": 32.5,
+          "z": 28.0
         },
         "orientation": {
           "type": "ov_degrees",
           "value": {
-            "x": 0.0,
-            "y": -0.0,
+            "x": -0.0,
+            "y": -1e-05,
             "z": 1.0,
             "th": -90.0
           }
@@ -752,27 +992,6 @@
       "depends_on": [
         "arm"
       ]
-    },
-    {
-      "name": "overview-cam",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -1.4499999999999997,
-          0.9000000000000004,
-          1.9
-        ],
-        "target": [
-          0.7547999999999999,
-          -5.599085165701699e-17,
-          0.85
-        ],
-        "width": 1280,
-        "height": 720,
-        "fov_deg": 60.0
-      }
     },
     {
       "name": "photo-hero",
@@ -793,241 +1012,6 @@
         "width": 1920,
         "height": 1080,
         "fov_deg": 56
-      }
-    },
-    {
-      "name": "photo-side",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          0.15,
-          -1.85,
-          1.15
-        ],
-        "target": [
-          0.45,
-          0.0,
-          1.0
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 55
-      }
-    },
-    {
-      "name": "photo-front",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.75,
-          -0.75,
-          1.45
-        ],
-        "target": [
-          0.75,
-          0.05,
-          1.05
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 62
-      }
-    },
-    {
-      "name": "photo-wide",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -1.9,
-          0.55,
-          2.25
-        ],
-        "target": [
-          0.75,
-          0.6,
-          0.85
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 62
-      }
-    },
-    {
-      "name": "data-a-low",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.35,
-          -0.75,
-          0.55
-        ],
-        "target": [
-          0.65,
-          -0.15,
-          0.35
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 62
-      }
-    },
-    {
-      "name": "data-a-mid",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.4,
-          0.75,
-          1.05
-        ],
-        "target": [
-          0.65,
-          0.15,
-          0.95
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 58
-      }
-    },
-    {
-      "name": "data-a-high",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.5,
-          0.15,
-          1.75
-        ],
-        "target": [
-          0.65,
-          0.045,
-          1.45
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 58
-      }
-    },
-    {
-      "name": "data-b-low",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.5,
-          1.0,
-          0.6
-        ],
-        "target": [
-          0.65,
-          1.175,
-          0.4
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 62
-      }
-    },
-    {
-      "name": "data-b-mid",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.6,
-          1.55,
-          1.1
-        ],
-        "target": [
-          0.65,
-          1.34,
-          0.9
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 58
-      }
-    },
-    {
-      "name": "data-b-high",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "position": [
-          -0.55,
-          1.15,
-          1.6
-        ],
-        "target": [
-          0.65,
-          1.22,
-          1.3
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 58
-      }
-    },
-    {
-      "name": "inspect-cam",
-      "api": "rdk:component:camera",
-      "model": "build-on-viam-remote:isaac-sim:camera",
-      "attributes": {
-        "world": "sim-world",
-        "parent_prim": "/World",
-        "body_usd": "/opt/pkgshelf/isaac-package-shelf/assets/mirror/Sensors/Intel/RealSense/rsd455.usd",
-        "body_camera": "RSD455/Camera_OmniVision_OV9782_Color",
-        "body_local_position": [
-          0.25,
-          -0.285,
-          1.15
-        ],
-        "body_local_orientation_rpy_deg": [
-          0.0,
-          0.0,
-          90.0
-        ],
-        "width": 1920,
-        "height": 1080,
-        "fov_deg": 50,
-        "depth": true
-      }
-    },
-    {
-      "name": "inspect-post",
-      "api": "rdk:component:generic",
-      "model": "rdk:builtin:fake",
-      "attributes": {},
-      "frame": {
-        "parent": "world",
-        "translation": {
-          "x": 250.0,
-          "y": -285.0,
-          "z": 955.0
-        },
-        "geometry": {
-          "type": "box",
-          "x": 70.0,
-          "y": 150.0,
-          "z": 430.0,
-          "label": "inspect-post"
-        }
       }
     },
     {
@@ -1243,6 +1227,699 @@
       }
     },
     {
+      "name": "shelf-a-slatbed-1",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 92.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slatbed-1"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slatbed-2",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 502.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slatbed-2"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-00",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -355.6,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-00"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-01",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -304.8,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-01"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-02",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -254.0,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-02"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-03",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -203.2,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-03"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-04",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -152.4,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-04"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-05",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -101.6,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-05"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-06",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -50.8,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-06"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-07",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-07"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-08",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 50.8,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-08"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-09",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 101.6,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-09"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-10",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 152.4,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-10"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-11",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 203.2,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-11"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-12",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 254.0,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-12"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-13",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 304.8,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-13"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-3-14",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 355.6,
+          "y": 304.8,
+          "z": 912.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-3-14"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-00",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -355.6,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-00"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-01",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -304.8,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-01"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-02",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -254.0,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-02"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-03",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -203.2,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-03"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-04",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -152.4,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-04"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-05",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -101.6,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-05"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-06",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": -50.8,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-06"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-07",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-07"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-08",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 50.8,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-08"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-09",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 101.6,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-09"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-10",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 152.4,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-10"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-11",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 203.2,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-11"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-12",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 254.0,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-12"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-13",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 304.8,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-13"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slat-4-14",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 355.6,
+          "y": 304.8,
+          "z": 1322.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slat-4-14"
+        }
+      }
+    },
+    {
+      "name": "shelf-a-slatbed-5",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-a",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 1732.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-a-slatbed-5"
+        }
+      }
+    },
+    {
       "name": "shelf-b",
       "api": "rdk:component:generic",
       "model": "rdk:builtin:fake",
@@ -1434,6 +2111,321 @@
       }
     },
     {
+      "name": "shelf-b-slatbed-1",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-b",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 92.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-b-slatbed-1"
+        }
+      }
+    },
+    {
+      "name": "shelf-b-slatbed-2",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-b",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 572.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-b-slatbed-2"
+        }
+      }
+    },
+    {
+      "name": "shelf-b-slatbed-3",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-b",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 1052.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-b-slatbed-3"
+        }
+      }
+    },
+    {
+      "name": "shelf-b-slatbed-4",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "shelf-b",
+        "translation": {
+          "x": 0.0,
+          "y": 304.8,
+          "z": 1512.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 736.6,
+          "y": 599.6,
+          "z": 25.4,
+          "label": "shelf-b-slatbed-4"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-00",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 37.6,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-00"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-01",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 88.4,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-01"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-02",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 139.2,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-02"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-03",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 190.0,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-03"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-04",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 240.8,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-04"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-05",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 291.6,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-05"
+        }
+      }
+    },
+    {
+      "name": "staging-slat-06",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 342.4,
+          "y": -625.0,
+          "z": 882.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 25.4,
+          "y": 350.0,
+          "z": 25.4,
+          "label": "staging-slat-06"
+        }
+      }
+    },
+    {
+      "name": "staging-rail",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 391.1,
+          "y": -625.0,
+          "z": 902.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 20.0,
+          "y": 350.0,
+          "z": 65.4,
+          "label": "staging-rail"
+        }
+      }
+    },
+    {
+      "name": "staging-stand",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": 212.0,
+          "y": -625.0,
+          "z": 435.0
+        },
+        "geometry": {
+          "type": "box",
+          "x": 378.2,
+          "y": 370.0,
+          "z": 870.0,
+          "label": "staging-stand"
+        }
+      }
+    },
+    {
+      "name": "infeed-belt",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": -439.55,
+          "y": -625.0,
+          "z": 865.4
+        },
+        "geometry": {
+          "type": "box",
+          "x": 920.9,
+          "y": 330.0,
+          "z": 60.0,
+          "label": "infeed-belt"
+        }
+      }
+    },
+    {
+      "name": "infeed-frame",
+      "api": "rdk:component:generic",
+      "model": "rdk:builtin:fake",
+      "attributes": {},
+      "frame": {
+        "parent": "world",
+        "translation": {
+          "x": -439.55,
+          "y": -625.0,
+          "z": 417.7
+        },
+        "geometry": {
+          "type": "box",
+          "x": 920.9,
+          "y": 370.0,
+          "z": 835.4,
+          "label": "infeed-frame"
+        }
+      }
+    },
+    {
       "name": "table",
       "api": "rdk:component:generic",
       "model": "rdk:builtin:fake",
@@ -1546,40 +2538,125 @@
           "camera": "wrist-cam",
           "camera_frame": "wrist-cam",
           "camera_theta": -90.0,
-          "hfov_deg": 90.0,
+          "hfov_deg": 69.4,
           "shelf": "shelf-a",
           "levels": [
             3,
-            4,
-            5
+            4
           ],
           "standoff_mm": 150.0,
           "roster": "/opt/pkgshelf/isaac-package-shelf/packages/roster.json",
           "dry_run": true,
           "labels_vision": "labels-vision",
           "packages_vision": "packages-vision",
-          "inspect": {
-            "camera": "inspect-cam",
-            "spot_mm": [
-              250.0,
-              150.0,
-              1150.0
-            ],
-            "camera_eye_mm": [
-              250.0,
-              -285.0,
-              1150.0
-            ],
-            "camera_target_mm": [
-              250.0,
-              150.0,
-              1150.0
-            ],
-            "camera_hfov_deg": 50,
-            "gripper_frame": "gripper",
-            "grip_sense": "vacuum_telemetry",
-            "heavy_margin": 2.0
-          }
+          "fork": {
+            "staging": {
+              "slat_x_mm": [
+                139.2,
+                190.0,
+                240.8,
+                291.6
+              ],
+              "near_y_mm": -450.0,
+              "far_y_mm": -800.0,
+              "slat_top_mm": 895.4,
+              "rail_x_mm": 381.1
+            },
+            "shelf": {
+              "name": "shelf-a",
+              "front_x_mm": 455.0,
+              "y_min_mm": -457.2,
+              "slat_y_mm": [
+                -355.6,
+                -304.8,
+                -254.0,
+                -203.2,
+                -152.4,
+                -101.6,
+                -50.8,
+                0.0,
+                50.8,
+                101.6,
+                152.4,
+                203.2,
+                254.0,
+                304.8,
+                355.6
+              ],
+              "levels": {
+                "3": 925.4,
+                "4": 1335.4
+              },
+              "spots": {
+                "3": [
+                  -254.0,
+                  -152.4,
+                  152.4
+                ],
+                "4": [
+                  -152.4,
+                  0.0,
+                  152.4,
+                  254.0
+                ]
+              }
+            },
+            "tine": {
+              "length_mm": 230.0,
+              "mid_mm": 115.0,
+              "thickness_mm": 16.0
+            },
+            "tags": {
+              "staging": {
+                "90": [
+                  37.6,
+                  -450.0,
+                  882.7
+                ],
+                "91": [
+                  342.4,
+                  -450.0,
+                  882.7
+                ]
+              },
+              "3": {
+                "30": [
+                  455.0,
+                  355.6,
+                  912.7
+                ],
+                "31": [
+                  455.0,
+                  50.8,
+                  912.7
+                ],
+                "32": [
+                  455.0,
+                  -254.0,
+                  912.7
+                ]
+              },
+              "4": {
+                "40": [
+                  455.0,
+                  355.6,
+                  1322.7
+                ],
+                "41": [
+                  455.0,
+                  50.8,
+                  1322.7
+                ],
+                "42": [
+                  455.0,
+                  -254.0,
+                  1322.7
+                ]
+              }
+            },
+            "tag_mode": "check"
+          },
+          "turn": false
         }
       }
     },
