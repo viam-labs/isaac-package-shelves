@@ -385,6 +385,6 @@
       "photo-place"
     ],
     "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed",
-    "render_every": 1
+    "render_every": 3
   }
 }
