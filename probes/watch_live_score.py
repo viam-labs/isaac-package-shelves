@@ -63,13 +63,19 @@ def main():
           f"calibration {json.dumps(hw.get('calibration'))[:400]}")
     tot = {"actions": 0, "adds": 0, "adds_found": 0, "removes": 0, "removes_found": 0, "moves": 0,
            "moves_as_moves": 0, "wrong": 0, "false": 0, "unscored": 0}
+    starts = sorted(json.loads((Path(r) / "frames.jsonl").read_text().splitlines()[0])["wall_ms"] / 1000.0 for r in a.recs)
     for rp in a.recs:
         rec = Path(rp)
         events = json.loads((rec / "events.json").read_text())
         rounds = [json.loads(x) for x in (rec / "frames.jsonl").read_text().splitlines() if x.strip()]
         t0, t1 = rounds[0]["wall_ms"] / 1000.0, rounds[-1]["wall_ms"] / 1000.0
-        mine = [d for d in dets if t0 - 5 <= d["t"] <= t1 + 90]
-        s = W.score(events, mine, blind, armed_t=t0 + 30.0)
+        # from armed to a minute after the last action: the reset that clears the shelves
+        # before each recording isn't in the people log
+        armed = t0 + 30.0
+        last = max(e["wall_ms"] for e in events) / 1000.0 if events else t1
+        nxt = min([x for x in starts if x > t0 + 1.0], default=float("inf"))   # the next recording's reset
+        mine = [d for d in dets if armed <= d["t"] <= min(last + 60.0, nxt - 5.0)]
+        s = W.score(events, mine, blind, armed_t=armed)
         print(f"{rec.name}: {s['actions']} actions; adds {s['adds_found']}/{s['adds']}, removes "
               f"{s['removes_found']}/{s['removes']}, moves {s['moves_as_moves']}/{s['moves']}, "
               f"wrong {len(s['wrong_transfers'])}, false {len(s['false'])}, unscored {len(s['unscored'])}")

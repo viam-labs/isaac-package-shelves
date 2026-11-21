@@ -57,6 +57,10 @@ def truth_changes(events):
 
 
 def score(events, dets, blind=(), armed_t=0.0):
+    if isinstance(blind, tuple) and len(blind) == 2 and isinstance(blind[1], list):
+        blind, spots = blind
+    else:
+        spots = []
     """`blind`: (unit, level) decks the cameras can't watch (seen < 40 % of captures);
     `armed_t`: before this the monitor was still adopting the starting state. Truth there is
     reported, not scored."""
@@ -70,7 +74,10 @@ def score(events, dets, blind=(), armed_t=0.0):
         for b in allt:
             if b[0] == "removed" and b[5] == a[5] and 0 < b[4] - a[4] < TRANSIENT_S:
                 transient |= {a, b}
-    truth = [tr for tr in allt if (tr[1], tr[2]) not in blind and tr[4] >= armed_t and tr not in transient]
+    def hidden(tr):
+        return (tr[1], tr[2]) in blind or any(u == tr[1] and lv == tr[2] and y0 - 60 <= tr[3] <= y1 + 60
+                                               for u, lv, y0, y1 in spots)
+    truth = [tr for tr in allt if not hidden(tr) and tr[4] >= armed_t and tr not in transient]
     unscored = [tr for tr in allt if tr not in truth]
     moves = {e["i"]: e for e in events if e["action"] == "move"}
 
@@ -111,8 +118,6 @@ def score(events, dets, blind=(), armed_t=0.0):
         elif any(tr[0] == d["kind"] and ok(tr, d["unit"], d["level"], d["y"], d["t"], MOVE_S) for tr in unscored):
             used.add(di)       # a true detection of something not scored (transient, before armed)
     callable_moves = [e for e in moves.values() if e["from"]["shelf"] == e["to"]["shelf"]
-                      and (e["from"]["shelf"], int(e["from"]["level"])) not in blind
-                      and (e["to"]["shelf"], int(e["to"]["level"])) not in blind
                       and e["wall_ms"] / 1000.0 >= armed_t
                       and all(any(tr[0] == half and tr[6] == e["i"] for tr in truth) for half in ("added", "removed"))]
     adds = [k for k, tr in enumerate(truth) if tr[0] == "added"]
@@ -193,6 +198,17 @@ def replay(rec: Path, cell, cfg, use_noise: bool, seed_offset: int = 0):
         for dk in decks:
             n_obs[(dk.unit, dk.level)] = len(rounds)
     blind = {k for k, ds in w.decks.items() if float(np.median(ds.seen)) < 0.4 * n_obs.get(k, 1)}
+    # spots within a watched deck that are hidden most of the time (the arm in front of
+    # shelf-a's middle): (unit, level, y0, y1)
+    spots = []
+    for k, ds in w.decks.items():
+        if k in blind:
+            continue
+        dk = next(d for (cam, decks) in hall.values() for d in decks if (d.unit, d.level) == k)
+        hidden = ds.seen < 0.4 * n_obs.get(k, 1)
+        for a, b in core._runs(hidden, 1):
+            spots.append((k[0], k[1], dk.y0 + a * 20.0, dk.y0 + b * 20.0))
+    blind = (blind, spots)
     armed_t = rounds[min(len(rounds) - 1, w.m)]["wall_ms"] / 1000.0 if rounds else 0.0
     return dets, calib, len(rounds), t_obs, blind, armed_t
 
@@ -228,7 +244,7 @@ def main():
         print(f"{rec.name}: {s['actions']} actions ({s['moves']} moves), {n} rounds, observe {1000 * t_obs / max(1, 4 * n):.0f} ms/frame; "
               f"adds {s['adds_found']}/{s['adds']}, removes {s['removes_found']}/{s['removes']}, "
               f"moves {s['moves_as_moves']}/{s['moves']}, wrong {len(s['wrong_transfers'])}, false {len(s['false'])}; "
-              f"unscored {len(s['unscored'])} (blind decks {sorted(blind)})")
+              f"unscored {len(s['unscored'])} (blind decks {sorted(blind[0])}, hidden spots {[(u, lv, round(a), round(b)) for u, lv, a, b in blind[1]]})")
         for name, c in calib.items():
             print(f"   calib {name}: {c['before_mm']:.1f} mm / {c['before_deg']:.2f} deg -> "
                   f"{c['after_mm']:.1f} mm / {c['after_deg']:.2f} deg (rms {c['rms_mm']:.1f}, {c['points']} pts)")
