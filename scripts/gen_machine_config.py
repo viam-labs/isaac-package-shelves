@@ -144,6 +144,17 @@ def package_props() -> list:
              "position": [v / 1000.0 for v in parks[s["name"]]]} for s in pool]
 
 
+def person_props(cell: spec.Cell) -> list:
+    """The `person` who stands in the hallway while putting or taking a package
+    (packages/people.py): a kinematic dark box, parked out of view."""
+    if not cell.extras.get("hallway"):
+        return []
+    sys.path.insert(0, str(REPO / "packages"))
+    import people  # noqa: PLC0415
+
+    return [people.person_prop()]
+
+
 def inspect_props(cell: spec.Cell) -> list:
     """The inspection camera's post and its clamp on the table, as fixed dark parts (the
     frame system has them as one keep-out box)."""
@@ -254,7 +265,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "render_every": int(cell.extras.get("render_every", 1)),
                 # The package pool, all parked on the floor behind the station at boot; the
                 # stocker relabels and places them (packages/stocker.py).
-                "props": package_props() + inspect_props(cell),
+                "props": package_props() + inspect_props(cell) + person_props(cell),
                 # an inspection light beside the wrist camera, riding link6 with it
                 **({"lighting": {"lamps": [{
                     "name": "wrist-lamp", "kind": "sphere", "intensity": WRIST_LAMP_INTENSITY,

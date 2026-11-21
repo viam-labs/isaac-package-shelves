@@ -23,6 +23,13 @@ DoCommand:
   {"command": "manifest"}   -> the last restock's manifest
   {"command": "obstacles"}  -> placed packages as world boxes, for a motion WorldState
   {"command": "clear"}      -> park every package off the shelves
+  People (packages/people.py; ground truth for the shelf monitor, never an input to it):
+  {"command": "put", "slot"?, "shelves"?, "levels"?, "seed"?}  -> one carton dressed and put on a free spot
+  {"command": "take", "slot"?}                                  -> one placed package parked (picked up)
+  {"command": "move", "slot"?, "shelves"?, "levels"?}           -> one placed package moved elsewhere
+  {"command": "people", "seed", "actions", "fill", "mix"?, "lookalike_p"?, "gap_s"?: [lo, hi]}
+      -> starts a timeline in the background; {"command": "people_status"} -> running, events
+  {"command": "people_reset"} -> park everything, forget what people placed
 """
 
 import asyncio
@@ -44,6 +51,8 @@ from viam.utils import ValueTypes, struct_to_dict
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "packages"))
 import stocker  # noqa: E402
+import people  # noqa: E402
+import random  # noqa: E402
 
 
 class Stocker(Generic, EasyResource):
@@ -56,6 +65,10 @@ class Stocker(Generic, EasyResource):
         self._last: Optional[Dict[str, Any]] = None
         self._wear = 1.0
         self._lock = asyncio.Lock()
+        self._people: Optional[people.People] = None
+        self._people_task: Optional[asyncio.Task] = None
+        self._people_rng = random.Random(0)
+        self._people_err = ""
 
     @classmethod
     def new(cls, config: ServiceConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -106,7 +119,58 @@ class Stocker(Generic, EasyResource):
                                                away_p=away_p)
             self.logger.info("restock %s: %d packages, all_ok=%s", self._last["restock_id"],
                              self._last["count"], self._last["all_ok"])
+            pp = self._pp()
+            pp.reset()
+            pp.adopt(self._last)
             return self._last
+
+    def _pp(self) -> "people.People":
+        if self._people is None:
+            self._people = people.People()
+        return self._people
+
+    async def _people_cmd(self, cmd: str, c: Mapping[str, Any]) -> Dict[str, Any]:
+        do = self._world.do_command
+        pp = self._pp()
+        shelves = [str(x) for x in c.get("shelves") or []] or None
+        levels = [int(x) for x in c.get("levels") or []] or None
+        if c.get("seed") is not None:
+            self._people_rng = random.Random(int(c["seed"]))
+        if cmd == "people_status":
+            t = self._people_task
+            return {"running": bool(t and not t.done()), "error": self._people_err,
+                    "events": pp.events, "placed": {n: {k: v for k, v in p.items()} for n, p in pp.placed.items()}}
+        if self._people_task and not self._people_task.done():
+            return {"ok": False, "reason": "a people timeline is running"}
+        if cmd == "people_reset":
+            pp.reset()
+            await self.do_command({"command": "clear"})
+            await pp._person(do, None)
+            return {"ok": True}
+        async with self._lock:
+            if cmd == "put":
+                return await pp.put(do, self._people_rng, c.get("slot"), shelves, levels)
+            if cmd == "take":
+                return await pp.take(do, self._people_rng, c.get("slot"))
+            if cmd == "move":
+                return await pp.move(do, self._people_rng, c.get("slot"), shelves, levels)
+        if cmd == "people":
+            gap = c.get("gap_s") or [8.0, 20.0]
+            mix = {str(k): float(v) for k, v in (c.get("mix") or {}).items()} or None
+            self._people_err = ""
+
+            async def _run():
+                try:
+                    async with self._lock:
+                        await pp.timeline(do, int(c.get("seed", 0)), int(c.get("actions", 20)), mix,
+                                          float(c.get("lookalike_p", 0.15)), (float(gap[0]), float(gap[1])),
+                                          int(c.get("fill", 0)), shelves)
+                except Exception as e:  # noqa: BLE001 - reported through people_status
+                    self._people_err = f"{type(e).__name__}: {e}"
+                    self.logger.exception("people timeline failed")
+            self._people_task = asyncio.create_task(_run())
+            return {"ok": True, "started": True}
+        raise ValueError(cmd)
 
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None,
                          **kwargs) -> Mapping[str, ValueTypes]:
@@ -134,8 +198,12 @@ class Stocker(Generic, EasyResource):
             await self._world.do_command({"command": "place_props", "props": [
                 {"name": n, "position_mm": p, "yaw_deg": 0.0, "upright": True} for n, p in parks.items()]})
             self._last = None
+            self._pp().placed.clear()
             return {"cleared": len(parks)}
-        raise ValueError(f"unknown command {cmd!r}; supported: restock, manifest, obstacles, clear")
+        if cmd in ("put", "take", "move", "people", "people_status", "people_reset"):
+            return await self._people_cmd(cmd, command)
+        raise ValueError(f"unknown command {cmd!r}; supported: restock, manifest, obstacles, clear, "
+                         "put, take, move, people, people_status, people_reset")
 
 
 async def main() -> None:
