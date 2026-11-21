@@ -228,6 +228,17 @@ def add_room(stage, floor_mat, wall_mat, cell: spec.Cell):
     wall.CreateNormalsAttr([(-1, 0, 0)] * 4)
     wall.CreateExtentAttr([Gf.Vec3f(wall_x, -size, 0), Gf.Vec3f(wall_x, size, 3.5)])
     bind(wall.GetPrim(), wall_mat)
+    # the hallway's other side: a wall facing the shelves, where the hall cameras hang
+    hw = cell.extras.get("hallway")
+    if hw:
+        ox, top = float(hw["opposite_wall_x_mm"]) * MM, float(hw.get("wall_height_mm", 3000.0)) * MM
+        ow = UsdGeom.Mesh.Define(stage, "/World/Room/OppositeWall")
+        ow.CreatePointsAttr([(ox, -size, 0), (ox, size, 0), (ox, size, top), (ox, -size, top)])
+        ow.CreateFaceVertexCountsAttr([4])
+        ow.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+        ow.CreateNormalsAttr([(1, 0, 0)] * 4)
+        ow.CreateExtentAttr([Gf.Vec3f(ox, -size, 0), Gf.Vec3f(ox, size, top)])
+        bind(ow.GetPrim(), wall_mat)
 
 
 def add_lights(stage, cell: spec.Cell):

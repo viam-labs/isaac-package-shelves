@@ -23,7 +23,7 @@
       "name": "shelf-b",
       "front_center_mm": [
         450.0,
-        1250.0
+        1000.0
       ],
       "facing_deg": 180.0,
       "width_mm": 914.4,
@@ -34,6 +34,42 @@
         560.0,
         1040.0,
         1500.0
+      ]
+    },
+    {
+      "name": "shelf-c",
+      "front_center_mm": [
+        450.0,
+        2000.0
+      ],
+      "facing_deg": 180.0,
+      "width_mm": 914.4,
+      "depth_mm": 609.6,
+      "height_mm": 1828.8,
+      "levels_mm": [
+        80.0,
+        490.0,
+        900.0,
+        1310.0,
+        1720.0
+      ]
+    },
+    {
+      "name": "shelf-d",
+      "front_center_mm": [
+        450.0,
+        -1000.0
+      ],
+      "facing_deg": 180.0,
+      "width_mm": 914.4,
+      "depth_mm": 609.6,
+      "height_mm": 1828.8,
+      "levels_mm": [
+        80.0,
+        490.0,
+        900.0,
+        1310.0,
+        1720.0
       ]
     }
   ],
@@ -92,16 +128,18 @@
     "photo_cams": {
       "photo-hero": {
         "position": [
-          -1.65,
-          -1.95,
-          2.05
+          -0.65,
+          3.3,
+          2.15
         ],
         "target": [
-          0.5,
-          0.0,
-          1.05
+          0.45,
+          0.2,
+          0.85
         ],
-        "fov_deg": 56
+        "fov_deg": 70,
+        "width": 1280,
+        "height": 720
       },
       "photo-side": {
         "position": [
@@ -334,6 +372,27 @@
       "photo-hero"
     ],
     "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed (photo-infeed, photo-place: only for the R3/R4 close-up recordings)",
-    "render_every": 3
+    "render_every": 6,
+    "hallway": {
+      "_doc": "shelves on one wall (fronts at x 450, 1000 mm pitch); the opposite wall faces them (docs/hallway-monitor-plan.md)",
+      "opposite_wall_x_mm": -1350.0,
+      "wall_height_mm": 3000.0
+    },
+    "hall_cams": {
+      "_doc": "D455-like RGB-D on the opposite wall, one per unit, portrait: the depth stream's native 848 x 480 turned and cut to the colour's 16:10, 480 x 768 at 65 x 91 deg (fov_deg is horizontal). Each sees its unit and most of both neighbours. Sized for the L4's render budget (docs/hallway-monitor-plan.md P1b)",
+      "x_mm": -1300.0,
+      "z_mm": 2200.0,
+      "target_x_mm": 600.0,
+      "target_z_mm": 1150.0,
+      "width": 480,
+      "height": 768,
+      "fov_deg": 65.0,
+      "units": [
+        "shelf-a",
+        "shelf-b",
+        "shelf-c",
+        "shelf-d"
+      ]
+    }
   }
 }

@@ -352,6 +352,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
     if fork:
         components = [c for c in components if c["name"] not in ("gripper", "wrist-cam")] \
             + fork_components(cell, fork)
+    components += hall_cams(cell)
     active = cell.extras.get("photo_cams_active")
     for name, pc in cell.extras.get("photo_cams", {}).items():
         if active is not None and name not in active:
@@ -359,7 +360,8 @@ def build(cell: spec.Cell, mock: bool) -> dict:
         components.append({
             "name": name, "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
             "attributes": {"world": "sim-world", "position": pc["position"], "target": pc["target"],
-                           "width": 1920, "height": 1080, "fov_deg": pc.get("fov_deg", 60.0)},
+                           "width": pc.get("width", 1920), "height": pc.get("height", 1080),
+                           "fov_deg": pc.get("fov_deg", 60.0)},
         })
     # the inspection station (mailroom pick-and-turn): a fixed camera on a stand beside the
     # table, looking at where the arm holds a package cups-down to turn it
@@ -450,6 +452,29 @@ def fork_block(cell) -> dict | None:
                                   for t in slat_geom.shelf_tags(cell) if t["shelf"] == s.name and t["level"] == lv}
                         for lv in fine}},
             "tag_mode": cell.extras.get("tool", {}).get("tag_mode", "check")}
+
+
+def hall_cam_poses(cell: spec.Cell) -> dict:
+    """name -> (unit, eye mm, target mm) for the hall cameras (extras.hall_cams): on the
+    opposite wall, centred on each unit, aimed into it."""
+    hc = cell.extras.get("hall_cams")
+    if not hc:
+        return {}
+    out = {}
+    for unit in hc["units"]:
+        y = cell.shelf(unit).to_world((0.0, 0.0, 0.0))[1]
+        out[f"hall-cam-{unit.split('-')[-1]}"] = (unit, [hc["x_mm"], y, hc["z_mm"]],
+                                                   [hc["target_x_mm"], y, hc["target_z_mm"]])
+    return out
+
+
+def hall_cams(cell: spec.Cell) -> list:
+    hc = cell.extras.get("hall_cams") or {}
+    return [{"name": n, "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
+             "attributes": {"world": "sim-world", "position": [v / 1000 for v in eye],
+                            "target": [v / 1000 for v in tgt], "width": hc["width"], "height": hc["height"],
+                            "fov_deg": hc["fov_deg"], "depth": True}}
+            for n, (unit, eye, tgt) in hall_cam_poses(cell).items()]
 
 
 def sweep_service(cell) -> dict:
