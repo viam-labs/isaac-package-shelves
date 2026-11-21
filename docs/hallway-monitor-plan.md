@@ -163,3 +163,44 @@ and within 30 s wall time after the action settled (60 s for moves).
   matches a package (>= 80 mm), else a silent update.
 - Calibration failing on the lower decks' noise: fit on the upper decks and posts.
 - The arm sweep after the tool swap (P1a isolates it).
+
+## 9. Results (2026-11-20)
+
+The plan's `shelf_watch` is `hall_watch` in package-buddy (the old single-camera `watch_shelf`
+owns the other name). Commits: isaac-package-shelf `hallway` (fbde1d3 .. ), viam-isaac-sim
+`xarm6-hallway` (41a41a4), package-buddy `feature/hallway-monitor` (ae9fd3c .. f9c0d25, 4a05024).
+
+| phase | result | gate |
+|---|---|---|
+| P1a | sweep of shelf-a: 4 of 4 facing labels on L3-4, right recipients, none wrong; L5 out of reach (as before the fork) | pass |
+| P1b | four units, opposite wall, 4 hall cameras (D455-like, 480 x 768 portrait, 65 x 91 deg), hero at the hallway's end; poses within 3.4 mm of the render; 0.76x real time at render_every 6 (720 x 1280 cameras at render_every 3: 0.43x - the cost is per camera) | pass |
+| P2 | people put/take/move/timeline + person prop + truth log: 28 of 28 actions where logged, nothing else moved; 6 clean seeds recorded (204 actions) | pass |
+| P3 | noise statistics: unit tests within 15 % of the model; live, the per-pixel spread is 0.89-0.93 of the model at 1.5-3.5 m (median of a 6-frame sample std), 3-5 % no return. Sweep with noise: 4 of 5 facing labels on L3-4 right, 1 escalated "unreadable", none wrong; one tracking number OCR'd 2 digits short. Same with the wrist camera's real 520 mm minimum range (the reader falls back to crops) | partial: 4/5, not every label |
+| P4 | replay, final code, 10 seeds (6 clean + offline noise, 4 recorded with the engine's noise; 306 actions): add/remove recall 98.7 % (296/300), one-unit move recall 64 % (18/28), wrong identity transfers 1, false events 2.0 per 100 actions; calibration worst 9.9 mm / 0.05 deg | add/remove, calibration pass; moves, wrong, false fail |
+| P5 | live, the first deployed version, 4 move-heavy seeds (136 actions): add/remove 93.8 %, moves 8/24, wrong 0, false 1.5 per 100. Live, final version, seed 15 (34 actions): add/remove 37/37, moves 3/4, wrong 0, false 0. 0.52x real time with noise, the monitor and a recording running. App video: .scratch/video/hallway-monitor-app(-4x).mp4 | add/remove pass; moves short |
+
+What the cameras can't see (reported, not scored: 83 of 306 actions in the replay):
+- shelf-a levels 1-2, behind the arm's table; shelf-a level 3's middle (y -140..180), behind
+  the arm at home. The monitor learns these (bins seen < 40 % of captures) and stays silent.
+- a carton put and taken again within ~25 s while the person still stands in front of it.
+
+Decided along the way (measured):
+- Moves only within one unit. The appearance grid of a carton's face (8 x 4 colour cells,
+  lighting-normalised) didn't separate cartons at ~5 mm per pixel: same-carton distances
+  0.24-0.44, different cartons 0.07-0.62. Across units a carton is a removal and an add.
+- Move halves in order: the two wrong moves left before this were a put 12-14 s before a
+  take, confirmed in the same capture. Costs recall (88 % -> 64 % on the replays) for
+  precision.
+- Colour by chromaticity only: the same carton reads 36-65 % brighter or darker one level down.
+- Swaps in place (taken, another put where it stood): an occupied stretch whose height
+  changes by > 60 mm in two captures running.
+- Calibration fits deck lips, deck tops, the floor, the back wall and the posts' side
+  flanges, each point to its nearest face; the end camera (shelf-d, units on one side only)
+  keeps ~8 mm along the hallway.
+
+Open:
+- Move recall (64 % replay, 3/4 live on the final code) is below the 85 % gate, and 1 wrong
+  transfer remains in the replays; the false-event rate (2.0 per 100) is above the 1 per 100 gate.
+- The app shows monitor-only packages as "unidentified package"; linking to the sweep's
+  identities is implemented (a label on the track's face, unique) but not exercised live: the
+  sweep and the people timeline weren't run together.
