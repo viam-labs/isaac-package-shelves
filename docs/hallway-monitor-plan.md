@@ -164,43 +164,47 @@ and within 30 s wall time after the action settled (60 s for moves).
 - Calibration failing on the lower decks' noise: fit on the upper decks and posts.
 - The arm sweep after the tool swap (P1a isolates it).
 
-## 9. Results (2026-11-20)
+## 9. Results (2026-11-20, corrected after the Fable results review)
 
 The plan's `shelf_watch` is `hall_watch` in package-buddy (the old single-camera `watch_shelf`
-owns the other name). Commits: isaac-package-shelf `hallway` (fbde1d3 .. ), viam-isaac-sim
-`xarm6-hallway` (41a41a4), package-buddy `feature/hallway-monitor` (ae9fd3c .. f9c0d25, 4a05024).
+owns the other name). Branches: isaac-package-shelf `hallway`, viam-isaac-sim `xarm6-hallway`,
+package-buddy `feature/hallway-monitor` (latest 213bd76). Review: docs/reviews/fable-hallway-results.md.
 
 | phase | result | gate |
 |---|---|---|
-| P1a | sweep of shelf-a: 4 of 4 facing labels on L3-4, right recipients, none wrong; L5 out of reach (as before the fork) | pass |
-| P1b | four units, opposite wall, 4 hall cameras (D455-like, 480 x 768 portrait, 65 x 91 deg), hero at the hallway's end; poses within 3.4 mm of the render; 0.76x real time at render_every 6 (720 x 1280 cameras at render_every 3: 0.43x - the cost is per camera) | pass |
-| P2 | people put/take/move/timeline + person prop + truth log: 28 of 28 actions where logged, nothing else moved; 6 clean seeds recorded (204 actions) | pass |
-| P3 | noise statistics: unit tests within 15 % of the model; live, the per-pixel spread is 0.89-0.93 of the model at 1.5-3.5 m (median of a 6-frame sample std), 3-5 % no return. Sweep with noise: 4 of 5 facing labels on L3-4 right, 1 escalated "unreadable", none wrong; one tracking number OCR'd 2 digits short. Same with the wrist camera's real 520 mm minimum range (the reader falls back to crops) | partial: 4/5, not every label |
-| P4 | replay, final code, 10 seeds (6 clean + offline noise, 4 recorded with the engine's noise; 306 actions): add/remove recall 98.7 % (296/300), one-unit move recall 64 % (18/28), wrong identity transfers 1, false events 2.0 per 100 actions; calibration worst 9.9 mm / 0.05 deg | add/remove, calibration pass; moves, wrong, false fail |
-| P5 | live, the first deployed version, 4 move-heavy seeds (136 actions): add/remove 93.8 %, moves 8/24, wrong 0, false 1.5 per 100. Live, final version, seed 15 (34 actions): add/remove 37/37, moves 3/4, wrong 0, false 0. 0.52x real time with noise, the monitor and a recording running. App video: .scratch/video/hallway-monitor-app(-4x).mp4 | add/remove pass; moves short |
+| P1a | sweep of shelf-a: 4 of 4 facing labels on L3-4, right recipients, none wrong; L5 out of reach | pass |
+| P1b | four units, opposite wall, 4 hall cameras (D455-like, 480 x 768 portrait, 65 x 91 deg), hero at the hallway's end; poses within 3.4 mm of the render; 0.76x real time at render_every 6 (720 x 1280 at render_every 3: 0.43x - the cost is per camera) | pass |
+| P2 | people put/take/move + person prop + truth log: 28 of 28 actions where logged, nothing else moved | pass |
+| P3 | noise: unit tests within 15 % of the model (near-circular: the test checks the function against its own formula); live spread 0.89-0.93 of the model at 1.5-3.5 m, 3-5 % no return. Sweep with noise: 4 of 5 facing labels on L3-4 right, 1 escalated unreadable, none wrong; same with the 520 mm minimum range | partial |
+| P4 | offline replay, 9 recordings used while tuning (6 clean + offline noise, live-11..13 with engine noise; 306 actions, 383 shelf changes of which 83 unscored): add/remove 298/300, one-unit moves 19/28, wrong transfers 1, false 6 (2.0 per 100 actions). Held out (live-14, live-15, never used for tuning; 68 actions): add/remove 64/64, moves 5/8, wrong 0, false 2 (2.9 per 100). Calibration worst 9.9 mm / 0.05 deg (passes by 0.1 mm) | add/remove and calibration pass; moves, wrong, false fail |
+| P5 | live, first deployed version, 4 seeds, 136 actions: add/remove 93.8 % (fails 95 %), moves 8/24, wrong 0, false 1.5 per 100. Live, final version before the review fixes, 1 seed (34 actions, short of the gate's 40): add/remove 37/37, moves 3/4, wrong 0, false 0. 0.52x real time with noise + monitor + a recording | not met as a gate |
 
-What the cameras can't see (reported, not scored: 83 of 306 actions in the replay):
-- shelf-a levels 1-2, behind the arm's table; shelf-a level 3's middle (y -140..180), behind
-  the arm at home. The monitor learns these (bins seen < 40 % of captures) and stays silent.
-- a carton put and taken again within ~25 s while the person still stands in front of it.
+Moves, all of them: the 9 tuning recordings hold 77 moves; 38 stay within one unit, of which 28
+are scorable. Moves across units are never reported as moves (by design: a removal and an
+add), so of all moves about a quarter are reported as moves. The move-order rule was written
+from the two wrong transfers it removes and scored on the same recordings; with it off the
+replay gives 20/28 moves and 3 wrong transfers (not the "88 %" first written here). The one
+wrong transfer left is a take followed 14 s later by an unrelated arrival in the same unit.
 
-Decided along the way (measured):
-- Moves only within one unit. The appearance grid of a carton's face (8 x 4 colour cells,
-  lighting-normalised) didn't separate cartons at ~5 mm per pixel: same-carton distances
-  0.24-0.44, different cartons 0.07-0.62. Across units a carton is a removal and an add.
-- Move halves in order: the two wrong moves left before this were a put 12-14 s before a
-  take, confirmed in the same capture. Costs recall (88 % -> 64 % on the replays) for
-  precision.
-- Colour by chromaticity only: the same carton reads 36-65 % brighter or darker one level down.
-- Swaps in place (taken, another put where it stood): an occupied stretch whose height
-  changes by > 60 mm in two captures running.
-- Calibration fits deck lips, deck tops, the floor, the back wall and the posts' side
-  flanges, each point to its nearest face; the end camera (shelf-d, units on one side only)
-  keeps ~8 mm along the hallway.
+Unscored, and why: shelf-a levels 1-2 (behind the table) and shelf-a level 3's middle (behind
+the arm at home): 17 % of the people's changes are on shelf-a levels 1-3; a carton put and
+taken within ~25 s while the person stands in front; actions before the monitor had adopted
+the starting state.
 
-Open:
-- Move recall (64 % replay, 3/4 live on the final code) is below the 85 % gate, and 1 wrong
-  transfer remains in the replays; the false-event rate (2.0 per 100) is above the 1 per 100 gate.
-- The app shows monitor-only packages as "unidentified package"; linking to the sweep's
-  identities is implemented (a label on the track's face, unique) but not exercised live: the
-  sweep and the people timeline weren't run together.
+Decided along the way (measured): moves only within one unit (the appearance grid didn't
+separate cartons at ~5 mm per pixel); colour by chromaticity only (brightness differs 36-65 %
+between levels); swaps in place by a height change; calibration to deck lips and tops, floor,
+back wall and post flanges (the end camera is weakest along the hallway).
+
+Fixed after the review (package-buddy 213bd76, with tests): frozen captures no longer make
+shelf-a's swept levels unwatchable; a neighbour put more than a capture round later is its own
+package; held events and seen counts survive a restart; an identified package seen leaving is
+"unseen, the next sweep decides" instead of picked up (plan 5.7), and a move between levels
+carries the label's height.
+
+Open (review's ranking): a fresh evaluation set with the code frozen (restocked start, sweeps
+running, longer dwell, a 30 min idle run, scored from the ledger per hour); move pairing by
+interval ordering; the per-deck swap counter (blips on two boxes can confirm a swap); a box
+half-hidden longer than the window announced twice; noise edge artefacts only along the
+baseline axis, no persistent per-frame error, no roll in the pose error; identity linking
+(`_link`) and the freeze not exercised live.

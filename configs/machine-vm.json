@@ -710,7 +710,7 @@
           "grid_px": 4,
           "hole_p": 0.003,
           "dark_p": 0.3,
-          "min_range_mm": 0.0
+          "min_range_mm": 520.0
         }
       },
       "frame": {
