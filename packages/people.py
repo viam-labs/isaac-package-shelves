@@ -230,12 +230,16 @@ class People:
 
     async def move(self, do: DoCommand, rng: random.Random, slot: Optional[str] = None,
                    shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None,
-                   person_s: float = 2.0, settle_s: float = 2.5) -> Dict[str, Any]:
+                   person_s: float = 2.0, settle_s: float = 2.5, same_unit_p: float = 0.0) -> Dict[str, Any]:
+        """`same_unit_p`: the share of moves kept on the package's own unit (a person
+        tidying a shelf; the default draws nothing, so seeded timelines are unchanged)."""
         order = [slot] if slot else rng.sample(sorted(self.placed), k=len(self.placed))
         for n in order:
             if n not in self.placed:
                 continue
             p = self.placed[n]
+            if same_unit_p > 0 and rng.random() < same_unit_p:
+                shelves = [p["shelf"]]
             turned = rng.random() < st.SIDEWAYS_P
             spots = [sp for sp in self.free_spots(n, turned, shelves, levels, skip=n)
                      if not (sp[0] == p["shelf"] and sp[1] == p["level"] and sp[2] - 150 < p["x_local"] < sp[3] + 150)]
@@ -267,7 +271,8 @@ class People:
     async def timeline(self, do: DoCommand, seed: int, actions: int = 20,
                        mix: Optional[Dict[str, float]] = None, lookalike_p: float = 0.15,
                        gap_s: Tuple[float, float] = (8.0, 20.0), fill: int = 0,
-                       shelves: Optional[List[str]] = None, on_event=None) -> List[Dict[str, Any]]:
+                       shelves: Optional[List[str]] = None, on_event=None,
+                       same_unit_p: float = 0.0) -> List[Dict[str, Any]]:
         """`actions` people actions, seeded; first `fill` puts to stock the shelves. A
         look-alike pair is a take followed within the window by a put of a carton the same size."""
         rng = random.Random(seed)
@@ -300,6 +305,6 @@ class People:
             elif kind == "take":
                 ev = await self.take(do, rng)
             else:
-                ev = await self.move(do, rng, shelves=shelves)
+                ev = await self.move(do, rng, shelves=shelves, same_unit_p=same_unit_p)
             await _one(ev)
         return done

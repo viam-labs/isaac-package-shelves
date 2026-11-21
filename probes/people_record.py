@@ -70,6 +70,8 @@ async def main():
     ap.add_argument("--every", type=float, default=4.0, help="seconds between capture rounds")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-reset", action="store_true")
+    ap.add_argument("--mix", default="", help="e.g. put=0.3,take=0.2,move=0.5")
+    ap.add_argument("--same-unit-p", type=float, default=0.0)
     a = ap.parse_args()
     out = Path(a.out)
     (out / "frames").mkdir(parents=True, exist_ok=True)
@@ -77,11 +79,20 @@ async def main():
     try:
         stocker = Generic.from_robot(robot, "stocker")
         world = GenericComponent.from_robot(robot, "sim-world")
+        # each hall camera's true pose (with engine noise, the drawn pose error): the
+        # replay scores its calibration against it
+        poses = {}
+        for cam in CAMS:
+            poses[cam] = await Camera.from_robot(robot, cam).do_command({"command": "pose"})
+        (out / "poses.json").write_text(json.dumps(poses, indent=1, default=float))
+        log("pose errors:", {c: p.get("pose_error") for c, p in poses.items()})
         if not a.no_reset:
             log("reset:", await stocker.do_command({"command": "people_reset"}))
         log("people:", await stocker.do_command({"command": "people", "seed": a.seed, "fill": a.fill,
                                                   "actions": a.actions, "gap_s": a.gap,
-                                                  "lookalike_p": a.lookalike_p}))
+                                                  "lookalike_p": a.lookalike_p, "same_unit_p": a.same_unit_p,
+                                                  **({"mix": {k: float(v) for k, v in (x.split("=") for x in a.mix.split(","))}}
+                                                     if a.mix else {})}))
         rnd, tail, seen = 0, None, 0
         with open(out / "frames.jsonl", "a") as f:
             while True:

@@ -164,7 +164,8 @@ class Stocker(Generic, EasyResource):
                     async with self._lock:
                         await pp.timeline(do, int(c.get("seed", 0)), int(c.get("actions", 20)), mix,
                                           float(c.get("lookalike_p", 0.15)), (float(gap[0]), float(gap[1])),
-                                          int(c.get("fill", 0)), shelves)
+                                          int(c.get("fill", 0)), shelves,
+                                          same_unit_p=float(c.get("same_unit_p", 0.0)))
                 except Exception as e:  # noqa: BLE001 - reported through people_status
                     self._people_err = f"{type(e).__name__}: {e}"
                     self.logger.exception("people timeline failed")

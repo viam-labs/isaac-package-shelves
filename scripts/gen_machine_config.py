@@ -15,6 +15,7 @@ too. The same boxes are the stage's colliders (shelf/build_stage.py).
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import json
 import sys
@@ -354,6 +355,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
                 "body_local_orientation_rpy_deg": [0.0, -90.0, 180.0],
                 "width": 1280, "height": 720,
                 "depth": True,       # the D455 is a depth camera: labels are placed from it
+                **noise_attrs(cell, "wrist"),
             },
             # Measured from the stage, not assumed: probes/camera_frame.py writes it.
             "frame": {"parent": "arm", **cam.get("viam_frame", {"translation": vec(mount_mm)})},
@@ -465,6 +467,16 @@ def fork_block(cell) -> dict | None:
             "tag_mode": cell.extras.get("tool", {}).get("tag_mode", "check")}
 
 
+def noise_attrs(cell: spec.Cell, which: str) -> dict:
+    """The engine camera's `noise` block for the hall cameras or the wrist camera
+    (extras.noise; off when absent or disabled)."""
+    nz = cell.extras.get("noise") or {}
+    if not nz.get("enabled") or which not in nz:
+        return {}
+    return {"noise": {"enabled": True, "seed": nz.get("seed", 0),
+                      **{k: v for k, v in nz[which].items() if not k.startswith("_")}}}
+
+
 def hall_cam_poses(cell: spec.Cell) -> dict:
     """name -> (unit, eye mm, target mm) for the hall cameras (extras.hall_cams): on the
     opposite wall, centred on each unit, aimed into it."""
@@ -479,12 +491,36 @@ def hall_cam_poses(cell: spec.Cell) -> dict:
     return out
 
 
+def shelf_watch_config(cell: spec.Cell) -> dict:
+    """package-buddy's `shelf_watch` block: the hall cameras (configured poses: the monitor
+    calibrates them itself), the units' structure, and the depth noise model its thresholds
+    come from (the camera's datasheet numbers, as a real install would have them)."""
+    hc = cell.extras.get("hall_cams")
+    if not hc:
+        return {}
+    nz = (cell.extras.get("noise") or {}).get("hall", {})
+    across = hc["height"] if nz.get("baseline_axis", "y") == "y" else hc["width"]
+    f_depth = (across / 2) / math.tan(math.radians(nz.get("depth_hfov_deg", 87.0)) / 2)
+    backs = [s.to_world((0.0, s.depth_mm, 0.0))[0] for s in cell.shelves]
+    return {
+        "cameras": [{"name": n, "unit": unit, "eye_mm": eye, "target_mm": tgt, "width": hc["width"],
+                     "height": hc["height"], "hfov_deg": hc["fov_deg"]}
+                    for n, (unit, eye, tgt) in hall_cam_poses(cell).items()],
+        "units": [{"name": s.name, "front_x_mm": s.to_world((0, 0, 0))[0], "center_y_mm": s.to_world((0, 0, 0))[1],
+                   "width_mm": s.width_mm, "depth_mm": s.depth_mm, "levels_mm": list(s.levels_mm), "deck_mm": 75.0}
+                  for s in cell.shelves if s.name in hc["units"]],
+        "back_wall_x_mm": max(backs) + 300.0,
+        "sigma": {"baseline_mm": nz.get("baseline_mm", 95.0), "f_px": round(f_depth, 1), "subpixel": nz.get("subpixel", 0.08)},
+        "period_s": 5.0,
+    }
+
+
 def hall_cams(cell: spec.Cell) -> list:
     hc = cell.extras.get("hall_cams") or {}
     return [{"name": n, "api": "rdk:component:camera", "model": f"{ENGINE_NS}:camera",
              "attributes": {"world": "sim-world", "position": [v / 1000 for v in eye],
                             "target": [v / 1000 for v in tgt], "width": hc["width"], "height": hc["height"],
-                            "fov_deg": hc["fov_deg"], "depth": True}}
+                            "fov_deg": hc["fov_deg"], "depth": True, **noise_attrs(cell, "hall")}}
             for n, (unit, eye, tgt) in hall_cam_poses(cell).items()]
 
 
@@ -516,7 +552,9 @@ def sweep_service(cell) -> dict:
                                 "gripper_frame": "gripper", "grip_sense": "vacuum_telemetry",
                                 "heavy_margin": 2.0}
         return {"name": "package-buddy-main", "api": "rdk:service:generic",
-                "model": f"{PB_NS}:package-buddy-main", "attributes": {"dm_inbox": False, "ledger": True, "sweep": sweep}}
+                "model": f"{PB_NS}:package-buddy-main",
+                "attributes": {"dm_inbox": False, "ledger": True, "sweep": sweep,
+                               **({"hall_watch": hw} if (hw := shelf_watch_config(cell)) else {})}}
     return {"name": "mailroom", "api": "rdk:service:generic", "model": f"{CELL_NS}:mailroom",
             "attributes": {"shelf": cell.station.shelf, "levels": [3, 4, 5], **vision,
                            # pick-and-turn: packages whose label faces away are turned in
