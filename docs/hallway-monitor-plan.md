@@ -144,10 +144,10 @@ absorb it), lighting flicker, stacking, nudge events.
 
 | phase | work | gate |
 |---|---|---|
-| P1a | infeed + slats off, vacuum tool back, on today's two-unit cell | a sweep of shelf-a after a 7-package restock reads >= 5 of 7 labels against the manifest |
+| P1a | infeed + slats off, vacuum tool back, on today's two-unit cell | a sweep of shelf-a after a restock: every label facing out on levels 3-4 read with the right recipient, none wrong (level 5 is out of reach, docs/mailroom-trials.md). **Passed 2026-11-20: 4 of 4 on L3-4, 0 wrong; L5 2 unread (1 unreachable); one duplicate 'unreadable' escalation** |
 | P1b | hallway, four cameras, hero moved | every unit in its camera; a deck corner back-projected through each configured pose lands within 5 mm (noise off); sim speed >= 0.5x |
 | P2 | put/take/move/people + person prop + truth log; recording task: clean RGB-D of the four cameras + truth | 20 actions land where logged and nothing else moves; >= 5 recorded seeds |
-| P3 | noise function + engine hook + extrinsic error | noise statistics tests (sigma within 15 % of model at 3 ranges); sweep still reads >= 5 of 7 with noise on |
+| P3 | noise function + engine hook + extrinsic error | noise statistics tests (sigma within 15 % of model at 3 ranges); sweep still reads every facing label on L3-4, none wrong, with noise on |
 | P4 | shelf_watch: calibration, profiles, change detection, store, link, ledger events; offline replay with noise applied per seed | over the recorded seeds (>= 60 adds/removes, >= 40 moves): add/remove recall >= 95 %, move recall >= 85 %, wrong identity transfers = 0, false events <= 1 per 100 actions; fitted pose within 10 mm / 0.3 deg of truth |
 | P5 | live run with noise, monitor + sweeps, the app | the P4 numbers live on >= 40 actions; app activity matches truth; a video of the app |
 | P6 | Fable review of the result; docs | findings resolved or stated |

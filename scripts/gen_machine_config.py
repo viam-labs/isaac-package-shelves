@@ -473,6 +473,8 @@ def sweep_service(cell) -> dict:
             # a fork: no pick-and-turn; the infeed picks at staging and shelves on [3, 4]
             sweep.update(fork=fb, turn=False, levels=sorted(int(k) for k in fb["shelf"]["levels"]))
             station = None
+        if not station:
+            sweep["turn"] = False          # no inspection station: no pick-and-turn, said outright
         if station:
             sweep["inspect"] = {**station, "camera_hfov_deg": ins["camera"].get("fov_deg", 50.0),
                                 "gripper_frame": "gripper", "grip_sense": "vacuum_telemetry",

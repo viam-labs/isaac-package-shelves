@@ -268,13 +268,15 @@ def build(cell_path=spec.CELL_JSON, out=OUT):
     alu = omnipbr(stage, f"{looks}/SlatAluminium", (0.74, 0.75, 0.77), roughness=0.32, metallic=0.85)
     for s in cell.shelves:
         add_shelf(stage, s, steel, parts_meta)
-        add_slats(stage, cell, s, alu)
+        if cell.extras.get("slats"):
+            add_slats(stage, cell, s, alu)
     add_staging(stage, cell, alu,
                 omnipbr(stage, f"{looks}/StagingStand", (0.20, 0.21, 0.23), roughness=0.5, metallic=0.4),
                 omnipbr(stage, f"{looks}/StagingRail", (0.86, 0.66, 0.12), roughness=0.45),
                 omnipbr(stage, f"{looks}/Belt", (0.05, 0.05, 0.05), roughness=0.85),
                 omnipbr(stage, f"{looks}/BeltFrame", (0.55, 0.56, 0.58), roughness=0.35, metallic=0.8))
-    add_tags(stage, cell)
+    if cell.extras.get("slats") or cell.extras.get("staging"):
+        add_tags(stage, cell)
     add_table(stage, cell, top_mat, leg_mat)
     add_room(stage, floor_mat, wall_mat, cell)
     add_lights(stage, cell)

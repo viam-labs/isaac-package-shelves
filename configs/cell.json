@@ -327,57 +327,8 @@
     },
     "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
     "tool": {
-      "_doc": "The wrist tool: fork_xarm850 (PLA, ~0.32 kg: 434 cm3 at 60% infill, Brandon 2026-11-19) on UFACTORY's RealSense bracket (MM0154) with a D435 (shelf/build_tool.py); the camera sits opposite the tines (confirmed by Brandon). roll_deg turns the stack about the tool axis (multiples of 90).",
-      "kind": "fork",
-      "roll_deg": 0.0,
-      "mass_kg": 0.32,
-      "friction": 0.6,
-      "spots": {
-        "3": [
-          -254.0,
-          -152.4,
-          152.4
-        ],
-        "4": [
-          -152.4,
-          0.0,
-          152.4,
-          254.0
-        ]
-      },
-      "_spots_doc": "fork centres the planner reached on a clear shelf with the slats (probes/fork_reach.py, .scratch/reach2.json 2026-11-19): level 3 centre (+-50.8, 0) is arm self-collision; level 3 y 254 stalls physically; level 4 y -254 dropped: with a package aboard the straight insert has no IK path (3 cartons, 2026-11-19)"
-    },
-    "slats": {
-      "_doc": "1 x 1 in slats, 1 in apart, front to back on every deck (shelf/slats.py); every tag_every-th from the left carries an AprilTag 36h11 on its front end",
-      "size_mm": 25.4,
-      "pitch_mm": 50.8,
-      "count": 15,
-      "end_inset_mm": 5.0,
-      "tag_every": 6,
-      "tag_family": "36h11",
-      "fine_levels": [
-        3,
-        4
-      ]
-    },
-    "staging": {
-      "_doc": "The slatted staging stand beside the table (shelf/slats.py): slats run along y away from the arm (near_y on the arm side, where the tines enter); boxes come in along +x from the infeed and stop at the rail on the +x edge. Fork-reachable at near_y -450, slat top ~895 (planner, 2026-11-19).",
-      "center_x_mm": 190.0,
-      "near_y_mm": -450.0,
-      "far_y_mm": -800.0,
-      "count": 7,
-      "stand_top_mm": 870.0,
-      "rail_mm": [
-        20.0,
-        40.0
-      ],
-      "tag_base": 90
-    },
-    "infeed": {
-      "_doc": "The infeed belt: top level with the staging slats, running +x into the stand's -x edge",
-      "from_x_mm": -900.0,
-      "y_mm": -625.0,
-      "width_mm": 330.0
+      "kind": "vacuum",
+      "_doc": "the AS1200 vacuum tool + D455 wrist camera (the shelf-sweep cell); flipping off (no extras.inspect). The fork + staging + infeed + slats config is configs/cell-fork-infeed.json"
     },
     "photo_cams_active": [
       "photo-hero"
