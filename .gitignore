@@ -10,3 +10,5 @@ webapp/node_modules/
 webapp/.env.local
 assets/authored/tool/ufactory_camera_stand_MM0154.*
 assets/authored/shelf_parts.usdc
+configs/machine.json
+scripts/cloud_vm/vm.env

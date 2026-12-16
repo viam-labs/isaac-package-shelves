@@ -1,6 +1,8 @@
 """Generate the Viam machine config for the package-shelf cell from configs/cell.json.
 
-Writes configs/machine.json (modules, components, services). Every pose comes from
+Writes configs/machine.json (modules, components, services; gitignored: it holds this
+host's paths; --target vm / registry write the committed machine-vm / machine-registry
+configs). Every pose comes from
 shelf/spec.py, so editing a shelf's levels, adding a shelf, or moving the station to
 another shelf is: edit cell.json, rebuild the stage, regenerate this, push.
 
