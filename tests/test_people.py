@@ -4,11 +4,16 @@ import random
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "packages"), str(ROOT / "shelf")]
 
 import people  # noqa: E402
 import spec  # noqa: E402
+import stocker  # noqa: E402
+
+needs_pool = pytest.mark.skipif(not stocker.POOL_JSON.exists(), reason="build the pool first")
 
 
 class FakeWorld:
@@ -47,6 +52,7 @@ def test_to_local_inverts_to_world():
             assert all(abs(a - b) < 1e-6 for a, b in zip(back, loc))
 
 
+@needs_pool
 def test_puts_never_overlap_and_stay_off_the_posts():
     pp, w = make(), FakeWorld()
     rng = random.Random(3)
@@ -64,6 +70,7 @@ def test_puts_never_overlap_and_stay_off_the_posts():
             assert b0 - a1 >= people.GAP_MM - 1e-6, iv
 
 
+@needs_pool
 def test_take_move_and_the_log():
     pp, w = make(), FakeWorld()
     rng = random.Random(5)
@@ -75,13 +82,15 @@ def test_take_move_and_the_log():
     m = sorted(pp.placed)[0]
     before = dict(pp.placed[m])
     ev = asyncio.run(pp.move(w, rng, m, person_s=0, settle_s=0))
-    assert ev["action"] == "move" and (ev["to"]["shelf"], ev["to"]["level"]) != (before["shelf"], before["level"]) \
-        or abs(pp.placed[m]["x_local"] - before["x_local"]) > 100
+    assert ev["action"] == "move"
+    assert ((ev["to"]["shelf"], ev["to"]["level"]) != (before["shelf"], before["level"])
+            or abs(pp.placed[m]["x_local"] - before["x_local"]) > 100)
     assert [e["i"] for e in pp.events] == list(range(len(pp.events)))
     assert all("wall_ms" in e for e in pp.events)
     assert w.poses[people.PERSON]["position_mm"][0] < -1350          # the person went home
 
 
+@needs_pool
 def test_lookalike_put_matches_size():
     pp, w = make(), FakeWorld()
     rng = random.Random(9)
@@ -91,3 +100,107 @@ def test_lookalike_put_matches_size():
     if not ev2.get("skipped"):
         a, b = pp.by_name["carton_03"]["dims_mm"], ev2["dims_mm"]
         assert all(abs(x - y) <= people.LOOKALIKE_MM for x, y in zip(a, b))
+
+
+@pytest.fixture
+def fast(monkeypatch):
+    """No real waiting: the actions' person / settle sleeps and the timeline's gaps."""
+    real = asyncio.sleep
+
+    async def _sleep(_s, *a, **k):
+        await real(0)
+    monkeypatch.setattr(people.asyncio, "sleep", _sleep)
+
+
+def test_drop_none_is_recursive_and_copies():
+    ev = {"a": None, "to": {"settled_mm": None, "level": 2}, "xs": [{"t": None, "u": 0}], "z": 0}
+    out = people.drop_none(ev)
+    assert out == {"to": {"level": 2}, "xs": [{"u": 0}], "z": 0}
+    assert ev["to"]["settled_mm"] is None          # the original is untouched
+
+
+@needs_pool
+def test_unknown_shelves_and_levels_are_refused(fast):
+    pp, w = make(), FakeWorld()
+    rng = random.Random(1)
+    names = [s.name for s in pp.cell.shelves]
+    with pytest.raises(ValueError, match="unknown shelves .*typo.*valid") as e:
+        asyncio.run(pp.put(w, rng, shelves=["typo"], person_s=0, settle_s=0))
+    assert all(n in str(e.value) for n in names)
+    with pytest.raises(ValueError, match="unknown levels"):
+        asyncio.run(pp.move(w, rng, levels=[99], person_s=0, settle_s=0))
+    with pytest.raises(ValueError, match="unknown shelves"):
+        asyncio.run(pp.timeline(w, 0, actions=3, gap_s=(0, 0), shelves=["typo"]))
+    pp.validate([names[0]], [1])                   # valid names pass
+
+
+@needs_pool
+def test_put_of_a_placed_slot_is_refused():
+    pp, w = make(), FakeWorld()
+    rng = random.Random(2)
+    ev = asyncio.run(pp.put(w, rng, slot="carton_03", person_s=0, settle_s=0))
+    assert not ev.get("skipped")
+    with pytest.raises(ValueError, match="already on"):
+        asyncio.run(pp.put(w, rng, slot="carton_03", person_s=0, settle_s=0))
+
+
+@needs_pool
+def test_timeline_ends_when_every_attempt_is_skipped(fast):
+    pp, w = make(), FakeWorld()
+    pp.free_spots = lambda *a, **k: []             # nothing fits anywhere
+    with pytest.raises(people.TimelineStalled, match="skipped"):
+        asyncio.run(pp.timeline(w, 4, actions=5, gap_s=(0, 0)))
+    assert not pp.placed and not pp.events
+
+
+@needs_pool
+def test_stop_ends_a_timeline_after_the_current_action(fast):
+    pp, w = make(), FakeWorld()
+    seen = []
+
+    def on_event(ev):
+        seen.append(ev)
+        if len(seen) == 2:
+            pp.stop()
+    done = asyncio.run(pp.timeline(w, 6, actions=10, fill=0, gap_s=(0, 0), on_event=on_event))
+    assert len(done) == 2 and pp.stopped
+    # a new timeline starts fresh
+    done = asyncio.run(pp.timeline(w, 7, actions=1, gap_s=(0, 0)))
+    assert len(done) == 1 and not pp.stopped
+
+
+@needs_pool
+def test_people_stop_command_without_the_lock(fast):
+    """people_stop works while the timeline task holds the stocker's lock."""
+    sys.path.insert(0, str(ROOT / "module"))
+    main = pytest.importorskip("main")
+
+    class World:
+        def __init__(self):
+            self.fake = FakeWorld()
+
+        async def do_command(self, cmd):
+            return await self.fake(cmd)
+
+    async def go():
+        s = main.Stocker("stocker")
+        s._world = World()
+        pp = s._pp()
+        pp._dress = _no_dress.__get__(pp)
+        with pytest.raises(ValueError, match="unknown shelves"):
+            await s.do_command({"command": "people", "seed": 1, "actions": 50, "shelves": ["typo"]})
+        assert (await s.do_command({"command": "people", "seed": 1, "actions": 50, "gap_s": [0, 0]}))["started"]
+        for _ in range(200):
+            if pp.events:
+                break
+            await asyncio.sleep(0)
+        assert s._lock.locked()
+        assert (await s.do_command({"command": "clear"}))["ok"] is False
+        got = await s.do_command({"command": "people_stop"})
+        assert got == {"ok": True, "was_running": True}
+        await asyncio.wait_for(s._people_task, 5)
+        st = await s.do_command({"command": "people_status"})
+        assert not st["running"] and st["stopped"] and st["error"] == ""
+        assert 0 < len(st["events"]) < 50
+        assert all(v is not None for e in st["events"] for v in e.values())
+    asyncio.run(go())

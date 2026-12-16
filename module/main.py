@@ -22,14 +22,21 @@ DoCommand:
          and settled pose. Ground truth for scoring a reader; never an input to one.
   {"command": "manifest"}   -> the last restock's manifest
   {"command": "obstacles"}  -> placed packages as world boxes, for a motion WorldState
-  {"command": "clear"}      -> park every package off the shelves
+  {"command": "clear"}      -> park every package off the shelves (refused while a people
+                               timeline runs)
   People (packages/people.py; ground truth for the shelf monitor, never an input to it):
   {"command": "put", "slot"?, "shelves"?, "levels"?, "seed"?}  -> one carton dressed and put on a free spot
+                                                                 (an error for a slot already placed)
   {"command": "take", "slot"?}                                  -> one placed package parked (picked up)
   {"command": "move", "slot"?, "shelves"?, "levels"?}           -> one placed package moved elsewhere
   {"command": "people", "seed", "actions", "fill", "mix"?, "lookalike_p"?, "gap_s"?: [lo, hi]}
-      -> starts a timeline in the background; {"command": "people_status"} -> running, events
+      -> starts a timeline in the background; {"command": "people_status"} -> running,
+         stopped, error, events, placed. A timeline ends with an error in people_status after
+         people.MAX_SKIPS skipped attempts in a row (nothing fits / nothing placed).
+  {"command": "people_stop"}  -> a running timeline ends after its current action
   {"command": "people_reset"} -> park everything, forget what people placed
+  Unknown shelf names or levels are an error. People replies drop None values (a protobuf
+  Struct would turn them into 0): a missing settled_mm / sim_time means unknown.
 """
 
 import asyncio
@@ -136,12 +143,17 @@ class Stocker(Generic, EasyResource):
         levels = [int(x) for x in c.get("levels") or []] or None
         if c.get("seed") is not None:
             self._people_rng = random.Random(int(c["seed"]))
+        running = bool(self._people_task and not self._people_task.done())
         if cmd == "people_status":
-            t = self._people_task
-            return {"running": bool(t and not t.done()), "error": self._people_err,
-                    "events": pp.events, "placed": {n: {k: v for k, v in p.items()} for n, p in pp.placed.items()}}
-        if self._people_task and not self._people_task.done():
+            return people.drop_none({"running": running, "stopped": pp.stopped, "error": self._people_err,
+                                     "events": pp.events, "placed": pp.placed})
+        if cmd == "people_stop":
+            pp.stop()       # no lock: the running timeline holds it; it checks the flag each step
+            return {"ok": True, "was_running": running}
+        if running:
             return {"ok": False, "reason": "a people timeline is running"}
+        if cmd in ("put", "move", "people"):
+            pp.validate(shelves, levels)
         if cmd == "people_reset":
             pp.reset()
             await self.do_command({"command": "clear"})
@@ -149,15 +161,16 @@ class Stocker(Generic, EasyResource):
             return {"ok": True}
         async with self._lock:
             if cmd == "put":
-                return await pp.put(do, self._people_rng, c.get("slot"), shelves, levels)
+                return people.drop_none(await pp.put(do, self._people_rng, c.get("slot"), shelves, levels))
             if cmd == "take":
-                return await pp.take(do, self._people_rng, c.get("slot"))
+                return people.drop_none(await pp.take(do, self._people_rng, c.get("slot")))
             if cmd == "move":
-                return await pp.move(do, self._people_rng, c.get("slot"), shelves, levels)
+                return people.drop_none(await pp.move(do, self._people_rng, c.get("slot"), shelves, levels))
         if cmd == "people":
             gap = c.get("gap_s") or [8.0, 20.0]
             mix = {str(k): float(v) for k, v in (c.get("mix") or {}).items()} or None
             self._people_err = ""
+            pp._stop.clear()        # here, not in the task: a people_stop before it starts still holds
 
             async def _run():
                 try:
@@ -165,7 +178,7 @@ class Stocker(Generic, EasyResource):
                         await pp.timeline(do, int(c.get("seed", 0)), int(c.get("actions", 20)), mix,
                                           float(c.get("lookalike_p", 0.15)), (float(gap[0]), float(gap[1])),
                                           int(c.get("fill", 0)), shelves,
-                                          same_unit_p=float(c.get("same_unit_p", 0.0)))
+                                          same_unit_p=float(c.get("same_unit_p", 0.0)), clear_stop=False)
                 except Exception as e:  # noqa: BLE001 - reported through people_status
                     self._people_err = f"{type(e).__name__}: {e}"
                     self.logger.exception("people timeline failed")
@@ -194,17 +207,20 @@ class Stocker(Generic, EasyResource):
         if cmd == "obstacles":
             return {"obstacles": stocker.obstacle_boxes(self._last) if self._last else []}
         if cmd == "clear":
-            pool = stocker.load_pool()
-            parks = stocker.park_positions(pool)
-            await self._world.do_command({"command": "place_props", "props": [
-                {"name": n, "position_mm": p, "yaw_deg": 0.0, "upright": True} for n, p in parks.items()]})
-            self._last = None
-            self._pp().placed.clear()
-            return {"cleared": len(parks)}
-        if cmd in ("put", "take", "move", "people", "people_status", "people_reset"):
+            if self._people_task and not self._people_task.done():
+                return {"ok": False, "reason": "a people timeline is running (people_stop first)"}
+            async with self._lock:
+                pool = stocker.load_pool()
+                parks = stocker.park_positions(pool)
+                await self._world.do_command({"command": "place_props", "props": [
+                    {"name": n, "position_mm": p, "yaw_deg": 0.0, "upright": True} for n, p in parks.items()]})
+                self._last = None
+                self._pp().placed.clear()
+                return {"cleared": len(parks)}
+        if cmd in ("put", "take", "move", "people", "people_status", "people_stop", "people_reset"):
             return await self._people_cmd(cmd, command)
         raise ValueError(f"unknown command {cmd!r}; supported: restock, manifest, obstacles, clear, "
-                         "put, take, move, people, people_status, people_reset")
+                         "put, take, move, people, people_status, people_stop, people_reset")
 
 
 async def main() -> None:

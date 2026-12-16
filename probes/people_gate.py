@@ -37,7 +37,9 @@ def on_deck(cell, ev) -> str:
     if not to:
         return ""
     s = cell.shelf(to["shelf"])
-    p = to["settled_mm"]
+    p = to.get("settled_mm")          # absent (not None) when the pose was unknown
+    if not p:
+        return "no settled pose"
     top = s.levels_mm[int(to["level"]) - 1]
     fx, fy = s.front_center_mm
     if not (fx - 5 <= p[0] <= fx + s.depth_mm and abs(p[1] - fy) <= s.width_mm / 2):
@@ -81,7 +83,6 @@ async def main():
             to, fr = ev.get("to") or {}, ev.get("from") or {}
             log(f"{k:2d} {kind:4s} {ev['slot']:10s} {fr.get('shelf', '')} {fr.get('level', '')} -> "
                 f"{to.get('shelf', '')} {to.get('level', '')}  {'OK' if not (moved or why) else f'BAD moved={moved} {why}'}")
-        n = sum(1 for k in plan)
         log(f"{'PASS' if not bad else 'FAIL'}: {len(plan)} actions, {len(bad)} bad")
         for b in bad:
             log("  ", b)

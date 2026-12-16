@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import threading
 import time
 from dataclasses import asdict
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -35,6 +36,22 @@ PERSON_PARK_MM = (-2600.0, 4200.0)
 PERSON_OUT_MM = 450.0          # how far in front of the shelf front a person stands
 ARM_UNIT_OUT_MM = 1000.0       # at the arm's unit, behind the table, out of the arm's reach
 LOOKALIKE_MM = 30.0            # every dimension within this: a look-alike
+MAX_SKIPS = 12                 # a timeline ends with TimelineStalled after this many skipped attempts in a row
+
+
+class TimelineStalled(RuntimeError):
+    """Every recent timeline attempt was skipped: nothing fits, nothing is placed."""
+
+
+def drop_none(v: Any) -> Any:
+    """A copy of V without None-valued dict keys, recursively. A DoCommand reply goes through
+    a protobuf Struct, which turns None into 0: an unknown settled pose or sim time must read
+    as missing, not as the origin."""
+    if isinstance(v, dict):
+        return {k: drop_none(x) for k, x in v.items() if x is not None}
+    if isinstance(v, (list, tuple)):
+        return [drop_none(x) for x in v]
+    return v
 
 
 def to_local(s: spec.Shelf, world_mm) -> Tuple[float, float, float]:
@@ -63,6 +80,25 @@ class People:
         self.truth: Dict[str, Dict[str, Any]] = {}      # slot -> label data
         self.station = self.cell.station.shelf
         self._n = 0
+        # set by stop() (any thread, no lock); a running timeline checks it between steps
+        self._stop = threading.Event()
+        self.stopped = False                            # the last timeline ended on stop()
+
+    def validate(self, shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None) -> None:
+        """ValueError for a shelf name the cell doesn't have, or a level none of them has."""
+        names = [s.name for s in self.cell.shelves]
+        bad = [x for x in shelves or [] if x not in names]
+        if bad:
+            raise ValueError(f"unknown shelves {bad}; valid: {names}")
+        picked = [s for s in self.cell.shelves if not shelves or s.name in shelves]
+        top = max(len(s.levels_mm) for s in picked)
+        bad_lv = [lv for lv in levels or [] if not any(1 <= lv <= len(s.levels_mm) for s in picked)]
+        if bad_lv:
+            raise ValueError(f"unknown levels {bad_lv}; valid: 1..{top}")
+
+    def stop(self) -> None:
+        """Ask a running timeline to end after its current action (safe without the lock)."""
+        self._stop.set()
 
     # -- state ------------------------------------------------------------------------
     def reset(self) -> None:
@@ -182,6 +218,12 @@ class People:
     async def put(self, do: DoCommand, rng: random.Random, slot: Optional[str] = None,
                   shelves: Optional[List[str]] = None, levels: Optional[List[int]] = None,
                   person_s: float = 2.0, settle_s: float = 2.5, like: Optional[str] = None) -> Dict[str, Any]:
+        self.validate(shelves, levels)
+        if slot is not None and slot not in self.by_name:
+            raise ValueError(f"unknown slot {slot!r}")
+        if slot in self.placed:
+            raise ValueError(f"{slot} is already on {self.placed[slot]['shelf']} level "
+                             f"{self.placed[slot]['level']}: take or move it instead")
         cands = [slot] if slot else self.parked()
         if like:          # a look-alike of `like` (identity-transfer test)
             ref = self.by_name[like]["dims_mm"]
@@ -233,15 +275,17 @@ class People:
                    person_s: float = 2.0, settle_s: float = 2.5, same_unit_p: float = 0.0) -> Dict[str, Any]:
         """`same_unit_p`: the share of moves kept on the package's own unit (a person
         tidying a shelf; the default draws nothing, so seeded timelines are unchanged)."""
+        self.validate(shelves, levels)
         order = [slot] if slot else rng.sample(sorted(self.placed), k=len(self.placed))
         for n in order:
             if n not in self.placed:
                 continue
             p = self.placed[n]
+            pick = shelves             # per candidate: one carton's same-unit draw binds only it
             if same_unit_p > 0 and rng.random() < same_unit_p:
-                shelves = [p["shelf"]]
+                pick = [p["shelf"]]
             turned = rng.random() < st.SIDEWAYS_P
-            spots = [sp for sp in self.free_spots(n, turned, shelves, levels, skip=n)
+            spots = [sp for sp in self.free_spots(n, turned, pick, levels, skip=n)
                      if not (sp[0] == p["shelf"] and sp[1] == p["level"] and sp[2] - 150 < p["x_local"] < sp[3] + 150)]
             if not spots:
                 continue
@@ -272,30 +316,53 @@ class People:
                        mix: Optional[Dict[str, float]] = None, lookalike_p: float = 0.15,
                        gap_s: Tuple[float, float] = (8.0, 20.0), fill: int = 0,
                        shelves: Optional[List[str]] = None, on_event=None,
-                       same_unit_p: float = 0.0) -> List[Dict[str, Any]]:
+                       same_unit_p: float = 0.0, clear_stop: bool = True) -> List[Dict[str, Any]]:
         """`actions` people actions, seeded; first `fill` puts to stock the shelves. A
-        look-alike pair is a take followed within the window by a put of a carton the same size."""
+        look-alike pair is a take followed within the window by a put of a carton the same size.
+
+        Ends early, after the action in progress, when stop() is called (self.stopped is then
+        True); raises TimelineStalled after MAX_SKIPS skipped attempts in a row."""
+        self.validate(shelves)
+        if clear_stop:      # a caller that queues the timeline clears it itself, so an early stop holds
+            self._stop.clear()
+        self.stopped = False
         rng = random.Random(seed)
         mix = mix or {"put": 0.4, "take": 0.3, "move": 0.3}
         done: List[Dict[str, Any]] = []
+        skips = 0
 
         async def _one(ev):
-            if not ev.get("skipped"):
+            nonlocal skips
+            if ev.get("skipped"):
+                skips += 1
+                if skips >= MAX_SKIPS:
+                    raise TimelineStalled(f"{skips} attempts in a row skipped (last: {ev['action']}: "
+                                          f"{ev['skipped']}) after {len(done)} actions")
+            else:
+                skips = 0
                 done.append(ev)
                 if on_event:
                     on_event(ev)
-            await asyncio.sleep(rng.uniform(*gap_s))
+            await self._gap(rng.uniform(*gap_s))
+
+        def _stopping() -> bool:
+            self.stopped = self._stop.is_set()
+            return self.stopped
 
         for _ in range(fill):
+            if _stopping():
+                return done
             await _one(await self.put(do, rng, shelves=shelves))
         while len(done) < fill + actions:
+            if _stopping():
+                return done
             kind = rng.choices(list(mix), weights=list(mix.values()))[0]
             if len(self.placed) < 4:
                 kind = "put"
             if kind == "take" and rng.random() < lookalike_p:
                 ev = await self.take(do, rng)
                 await _one(ev)
-                if not ev.get("skipped"):
+                if not ev.get("skipped") and not _stopping():
                     await _one(await self.put(do, rng, shelves=shelves, like=ev["slot"]))
                 continue
             if kind == "put":
@@ -308,3 +375,12 @@ class People:
                 ev = await self.move(do, rng, shelves=shelves, same_unit_p=same_unit_p)
             await _one(ev)
         return done
+
+    async def _gap(self, s: float) -> None:
+        """Sleep S seconds between actions, cut short by stop()."""
+        end = time.monotonic() + s
+        while not self._stop.is_set():
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            await asyncio.sleep(min(left, 0.25))
