@@ -124,7 +124,8 @@ A new loop in package-buddy-main with its own attribute block `shelf_watch` (the
    identified packages: a monitor change there requests a sweep of that level instead of
    writing the identified status (no gone/returned flapping).
 8. **App**: monitor events in recent activity; unidentified packages in the table as
-   "unidentified package" with their place. docs/package-ledger.md updated.
+   "unidentified package" with their place. `docs/package-ledger.md` (in the package-buddy
+   repository) updated.
 
 ## 6. Noise and realism
 

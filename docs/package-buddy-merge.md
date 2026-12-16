@@ -2,7 +2,7 @@
 
 **Status (2026-10-10):** implemented on package-buddy branch `feature/shelf-sweep` (local,
 not pushed), one commit per step 0-4b; working notes, file map and deviations in that
-branch's `docs/sweep-port.md`. Step 5 (this repo, branch `package-buddy-sweep`):
+branch's `docs/sweep-port.md` (in the package-buddy repository). Step 5 (this repo, branch `package-buddy-sweep`):
 `gen_machine_config.py --sweep package-buddy` is the default, the cell VM runs package-buddy
 from a checkout (`module/package_buddy_run.sh`).
 

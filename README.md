@@ -56,7 +56,7 @@ pose. These logs are ground truth for scoring only and are never an input to the
 
 You need:
 
-- a Python 3.12 venv with `viam-sdk pillow zxing-cpp numpy usd-core pytest`;
+- a Python 3.12 venv with `viam-sdk pillow zxing-cpp numpy usd-core py-trees pytest`;
 - Isaac Sim 6.1 assets, which `scripts/mirror_assets.py` fetches from NVIDIA's public
   bucket.
 
@@ -64,7 +64,7 @@ NVIDIA's shelving mesh and UFACTORY's CAD are not in this repo (see
 `THIRD_PARTY_NOTICES.md`).
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install viam-sdk pillow zxing-cpp numpy usd-core pytest
+python3 -m venv .venv && .venv/bin/pip install viam-sdk pillow zxing-cpp numpy usd-core py-trees pytest
 .venv/bin/python scripts/mirror_assets.py --list assets/mirror_list.txt   # Isaac assets
 .venv/bin/python shelf/extract_parts.py    # -> assets/authored/shelf_parts.usdc
 .venv/bin/python shelf/build_tool.py       # wrist tool assets
@@ -77,17 +77,27 @@ python3 -m venv .venv && .venv/bin/pip install viam-sdk pillow zxing-cpp numpy u
 `PKGSHELF_DATA` moves the mirrored and generated assets out of `assets/`. After you edit
 `configs/cell.json`, rebuild the stage and regenerate the machine config.
 
+Building and the tests need only this repo. Without a pool, the tests that need one are
+skipped. The label-reader tests also need `rapidocr-onnxruntime`; `uv sync` installs it
+with the rest of `pyproject.toml`.
+
 ## Run
 
-You need:
+Running the cell needs engine features and a module that are not published yet:
 
+- **The engine**: the `viam-isaac-sim` module (`viam-modules/viam-isaac-sim`) with this
+  cell's additions.
+  - Camera noise is proposed upstream in viam-modules/viam-isaac-sim#101.
+  - The rest is not upstream yet: the xArm6 and AS1200 assets, and the world commands
+    `place_props`, `set_textures` and `set_masses`, and `render_every`.
+  - Set `PKGSHELF_ENGINE` to the checkout.
+  - The generated config names the engine's models `build-on-viam-remote:isaac-sim:*`.
+    `PKGSHELF_ENGINE_NS` changes that for a build that registers another namespace (for
+    example `viam-labs:isaac-sim`).
+- **package-buddy** (`viamrobotics/package-buddy`, private) runs the sweep and
+  `hall_watch`. Set `PKGSHELF_PACKAGE_BUDDY` to the checkout.
 - **Isaac Sim 6.1 Python**: set `PKGSHELF_ISAAC_PYTHON` to its interpreter. 5.1 crashes on
   driver 595.
-- **The engine**: a checkout of the `viam-isaac-sim` module (`viam-modules/viam-isaac-sim`)
-  with camera noise, from upstream PR viam-modules/viam-isaac-sim#101. Set
-  `PKGSHELF_ENGINE` to the checkout.
-- **package-buddy** (`viamrobotics/package-buddy`) for the sweep and `hall_watch`. Set
-  `PKGSHELF_PACKAGE_BUDDY` to the checkout.
 
 Run the cell locally, or on your own cloud machine:
 

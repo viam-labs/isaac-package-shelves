@@ -6,7 +6,7 @@ package id. The plain-text recipient is the thing a later round must read. The D
 lets that round compare reading by barcode against reading by OCR on the same package.
 
 Carriers and senders are fictional; recipients and the site come from packages/roster.json
-(for now six Viam people at headquarters; the fictional roster is roster-fictional.json).
+(six fictional people at one site; a larger fictional roster is roster-fictional.json).
 No real carrier marks.
 """
 
