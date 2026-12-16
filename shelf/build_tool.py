@@ -1,10 +1,10 @@
 """The wrist tooling: the fork (fork_xarm850.stl), UFACTORY's RealSense bracket (MM0154) and
 an Intel D435, as USD assets plus the colliders and planner boxes that go with them.
 
-    ~/viam/isaac-arcade/.venv-isaac/bin/python shelf/build_tool.py
+    .venv/bin/python shelf/build_tool.py [--cell configs/cell.json]
 
 Writes:
-  assets/generated/tool/fork_tool.usda  fork + bracket visuals, in Isaac's link6 frame (m)
+  $PKGSHELF_DATA/generated/tool/fork_tool.usda  fork + bracket visuals, in Isaac's link6 frame (m)
   assets/generated/tool/rsd435.usda     a D435 body with its colour camera (laid out like
                                         Isaac's rsd455.usd: looks down +x, up +z, its left
                                         imager toward +y, the front glass at x = 0)
@@ -35,10 +35,11 @@ import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 REPO = Path(__file__).resolve().parents[1]
-SRC = REPO / "assets" / "authored" / "tool"
-OUT = REPO / "assets" / "generated" / "tool"
 sys.path.insert(0, str(REPO))
 from shelf import spec  # noqa: E402
+
+SRC = spec.AUTHORED / "tool"
+OUT = spec.GENERATED / "tool"     # where gen_machine_config reads tool.json (honours PKGSHELF_DATA)
 
 BRACKET_MM = 3.0          # bracket plate thickness (STEP)
 FORK_PLATE_MM = 18.0      # fork plate thickness (STL y -18..0)
@@ -204,8 +205,8 @@ def build_d435(path: Path):
     return focal
 
 
-def build():
-    cell = spec.load()
+def build(cell_path: Path = spec.CELL_JSON):
+    cell = spec.load(cell_path)
     tool_cfg = cell.extras.get("tool", {})
     roll_deg = float(tool_cfg.get("roll_deg", 0.0))
     OUT.mkdir(parents=True, exist_ok=True)
@@ -272,4 +273,7 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cell", default=str(spec.CELL_JSON))
+    build(Path(ap.parse_args().cell))

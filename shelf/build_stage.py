@@ -9,14 +9,16 @@ see one geometry. The visible steel meshes carry no collision.
 The arm, gripper, cameras and packages are NOT in this file: the erh:isaac-sim modules
 spawn them from the Viam machine config.
 
-    ~/viam/isaac-arcade/.venv-isaac/bin/python shelf/build_stage.py [--cell configs/cell.json]
+    .venv/bin/python shelf/build_stage.py [--cell configs/cell.json]
+
+Needs assets/authored/shelf_parts.usdc, which is not in the repo (it is cut from NVIDIA's
+Isaac shelving asset): run shelf/extract_parts.py first.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -258,6 +260,9 @@ def add_lights(stage, cell: spec.Cell):
 
 
 def build(cell_path=spec.CELL_JSON, out=OUT):
+    if not PARTS.exists():
+        raise SystemExit(f"{PARTS} is missing: run shelf/extract_parts.py against your Isaac Sim "
+                         "assets first (scripts/mirror_assets.py --list assets/mirror_list.txt fetches them)")
     cell = spec.load(cell_path)
     parts_meta = json.loads(PARTS_META.read_text())
     out.parent.mkdir(parents=True, exist_ok=True)
