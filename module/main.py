@@ -16,7 +16,8 @@ DoCommand:
   {"command": "restock", "seed": 7, "count": 12, "shelves": ["shelf-a"], "wear": 1.0,
                    "layout": "tidy" | "clutter",
                    "levels": [3, 4], "kinds": ["carton"], "sideways": false}   (tidy only;
-                   test-setup filters, defaults keep the seeded layout)
+                   test-setup filters, defaults keep the seeded layout; refused while a
+                   people timeline runs)
       clutter: any yaw, tilted / on a side, packed tight, stacked 2-3 high, flat mail heaped
       -> the manifest: per package its recipient (from its label), shelf, level, planned
          and settled pose. Ground truth for scoring a reader; never an input to one.
@@ -190,6 +191,8 @@ class Stocker(Generic, EasyResource):
                          **kwargs) -> Mapping[str, ValueTypes]:
         cmd = str(command.get("command", ""))
         if cmd == "restock":
+            if self._people_task and not self._people_task.done():
+                return {"ok": False, "reason": "a people timeline is running (people_stop first)"}
             shelves = command.get("shelves")
             return await self._restock(int(command.get("seed", 0)),
                                        int(command.get("count", self._count)),

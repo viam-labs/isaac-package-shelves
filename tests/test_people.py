@@ -231,3 +231,64 @@ def test_put_reply_drops_unknown_values(fast):
         st = await s.do_command({"command": "people_status"})
         assert "world_mm" not in st["placed"][ev["slot"]]
     asyncio.run(go())
+
+
+@needs_pool
+def test_fill_places_what_fits_then_exactly_the_actions(fast):
+    pp, w = make(), FakeWorld()
+    cartons = len(pp.parked())
+    done = asyncio.run(pp.timeline(w, 8, actions=5, fill=cartons + 50, gap_s=(0, 0)))
+    filled = [e for e in done[:-5]]
+    assert all(e["action"] == "put" for e in filled) and len(filled) <= cartons
+    assert len(done) == len(filled) + 5
+
+
+@needs_pool
+def test_slot_checks_and_take_keeps_state_when_the_sim_fails():
+    pp, w = make(), FakeWorld()
+    rng = random.Random(4)
+    for bad in (lambda: pp.take(w, rng, "nope", person_s=0), lambda: pp.move(w, rng, "nope", person_s=0)):
+        with pytest.raises(ValueError, match="unknown slot"):
+            asyncio.run(bad())
+    flat = next(n for n in pp.by_name if not n.startswith("carton"))
+    with pytest.raises(ValueError, match="cartons only"):
+        asyncio.run(pp.put(w, rng, slot=flat, person_s=0, settle_s=0))
+    ev = asyncio.run(pp.put(w, rng, person_s=0, settle_s=0))
+
+    async def broken(cmd):
+        if cmd["command"] == "place_props" and cmd["props"][0]["name"] == ev["slot"]:
+            raise RuntimeError("sim down")
+        return await w(cmd)
+    with pytest.raises(RuntimeError):
+        asyncio.run(pp.take(broken, rng, ev["slot"], person_s=0))
+    assert ev["slot"] in pp.placed
+
+
+@needs_pool
+def test_restock_is_refused_while_a_timeline_runs(fast):
+    sys.path.insert(0, str(ROOT / "module"))
+    main = pytest.importorskip("main")
+
+    class World:
+        def __init__(self):
+            self.fake = FakeWorld()
+
+        async def do_command(self, cmd):
+            return await self.fake(cmd)
+
+    async def go():
+        s = main.Stocker("stocker")
+        s._world = World()
+        pp = s._pp()
+        pp._dress = _no_dress.__get__(pp)
+        await s.do_command({"command": "people", "seed": 2, "actions": 50, "gap_s": [0, 0]})
+        for _ in range(200):
+            if pp.events:
+                break
+            await asyncio.sleep(0)
+        got = await s.do_command({"command": "restock", "seed": 1})
+        assert got["ok"] is False and "timeline" in got["reason"]
+        assert pp.events                                  # the truth log survives
+        await s.do_command({"command": "people_stop"})
+        await asyncio.wait_for(s._people_task, 5)
+    asyncio.run(go())

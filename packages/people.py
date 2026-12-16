@@ -221,6 +221,8 @@ class People:
         self.validate(shelves, levels)
         if slot is not None and slot not in self.by_name:
             raise ValueError(f"unknown slot {slot!r}")
+        if slot is not None and not slot.startswith("carton"):
+            raise ValueError(f"{slot}: people put cartons only (flat mail is out of the monitor's scope)")
         if slot in self.placed:
             raise ValueError(f"{slot} is already on {self.placed[slot]['shelf']} level "
                              f"{self.placed[slot]['level']}: take or move it instead")
@@ -254,15 +256,18 @@ class People:
 
     async def take(self, do: DoCommand, rng: random.Random, slot: Optional[str] = None,
                    person_s: float = 2.0) -> Dict[str, Any]:
+        if slot is not None and slot not in self.by_name:
+            raise ValueError(f"unknown slot {slot!r}")
         n = slot or (rng.choice(sorted(self.placed)) if self.placed else None)
         if not n or n not in self.placed:
-            return {"action": "take", "skipped": "nothing placed"}
-        p = self.placed.pop(n)
+            return {"action": "take", "skipped": f"{n} is not placed" if n else "nothing placed"}
+        p = self.placed[n]
         await self._person(do, p["shelf"], p["x_local"])
         await asyncio.sleep(person_s)
         t = await self._now(do)
         await do({"command": "place_props", "props": [{"name": n, "position_mm": self.parks[n],
                                                      "yaw_deg": 0.0, "upright": True}]})
+        self.placed.pop(n)              # only once the sim has parked it
         await asyncio.sleep(person_s)
         await self._person(do, None)
         return self._log({"action": "take", "slot": n, "dims_mm": self.by_name[n]["dims_mm"],
@@ -276,6 +281,8 @@ class People:
         """`same_unit_p`: the share of moves kept on the package's own unit (a person
         tidying a shelf; the default draws nothing, so seeded timelines are unchanged)."""
         self.validate(shelves, levels)
+        if slot is not None and slot not in self.by_name:
+            raise ValueError(f"unknown slot {slot!r}")
         order = [slot] if slot else rng.sample(sorted(self.placed), k=len(self.placed))
         for n in order:
             if n not in self.placed:
@@ -317,8 +324,10 @@ class People:
                        gap_s: Tuple[float, float] = (8.0, 20.0), fill: int = 0,
                        shelves: Optional[List[str]] = None, on_event=None,
                        same_unit_p: float = 0.0, clear_stop: bool = True) -> List[Dict[str, Any]]:
-        """`actions` people actions, seeded; first `fill` puts to stock the shelves. A
-        look-alike pair is a take followed within the window by a put of a carton the same size.
+        """`actions` people actions, seeded, after up to `fill` puts to stock the shelves (the
+        fill stops at the first carton that doesn't fit). A look-alike pair is a take followed
+        within the window by a put of a carton the same size (the put is dropped when the take
+        was the last action).
 
         Ends early, after the action in progress, when stop() is called (self.stopped is then
         True); raises TimelineStalled after MAX_SKIPS skipped attempts in a row."""
@@ -331,10 +340,10 @@ class People:
         done: List[Dict[str, Any]] = []
         skips = 0
 
-        async def _one(ev, count_skip: bool = True):
+        async def _one(ev):
             nonlocal skips
             if ev.get("skipped"):
-                skips += count_skip     # not the fill: it is bounded, and places what fits
+                skips += 1
                 if skips >= MAX_SKIPS:
                     raise TimelineStalled(f"{skips} attempts in a row skipped (last: {ev['action']}: "
                                           f"{ev['skipped']}) after {len(done)} actions")
@@ -352,8 +361,12 @@ class People:
         for _ in range(fill):
             if _stopping():
                 return done
-            await _one(await self.put(do, rng, shelves=shelves), count_skip=False)
-        while len(done) < fill + actions:
+            ev = await self.put(do, rng, shelves=shelves)
+            if ev.get("skipped"):
+                break                   # the shelves are full: fill with what fit, no gap
+            await _one(ev)
+        target = len(done) + actions    # exactly `actions` after the fill, however much fit
+        while len(done) < target:
             if _stopping():
                 return done
             kind = rng.choices(list(mix), weights=list(mix.values()))[0]
@@ -362,7 +375,7 @@ class People:
             if kind == "take" and rng.random() < lookalike_p:
                 ev = await self.take(do, rng)
                 await _one(ev)
-                if not ev.get("skipped") and not _stopping():
+                if not ev.get("skipped") and len(done) < target and not _stopping():
                     await _one(await self.put(do, rng, shelves=shelves, like=ev["slot"]))
                 continue
             if kind == "put":
