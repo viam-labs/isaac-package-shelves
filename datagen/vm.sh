@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the dataset generator on the GCP GPU VM (scripts/cloud_vm/vm.env). Needs `gcloud auth login`.
+# Run the dataset generator on the GCP GPU VM (scripts/cloud_vm/vm.env, from vm.env.example). Needs `gcloud auth login`.
 #
 #   datagen/vm.sh create            create the VM; its startup script installs the driver
 #                                   (one reboot) and Isaac 6.1 - ~20 min, see `status`
@@ -16,6 +16,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
+[ -f "$REPO/scripts/cloud_vm/vm.env" ] || { echo "scripts/cloud_vm/vm.env missing: copy vm.env.example and fill it in" >&2; exit 1; }
 . "$REPO/scripts/cloud_vm/vm.env"
 G=(--project "$PROJECT" --zone "$ZONE")
 ssh_vm() { gcloud compute ssh "$VM" "${G[@]}" --command "$*"; }

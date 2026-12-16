@@ -9,14 +9,16 @@ see one geometry. The visible steel meshes carry no collision.
 The arm, gripper, cameras and packages are NOT in this file: the erh:isaac-sim modules
 spawn them from the Viam machine config.
 
-    ~/viam/isaac-arcade/.venv-isaac/bin/python shelf/build_stage.py [--cell configs/cell.json]
+    .venv/bin/python shelf/build_stage.py [--cell configs/cell.json]
+
+Needs assets/authored/shelf_parts.usdc, which is not in the repo (it is cut from NVIDIA's
+Isaac shelving asset): run shelf/extract_parts.py first.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -24,6 +26,8 @@ from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spec  # noqa: E402
+import slats as slat_geom  # noqa: E402
+import tags as tag_tex  # noqa: E402
 
 REPO = spec.REPO
 PARTS = spec.AUTHORED / "shelf_parts.usdc"
@@ -110,6 +114,75 @@ def add_shelf(stage, shelf: spec.Shelf, steel, parts_meta):
     prim.SetCustomDataByKey("shelf_spec", json.dumps(shelf.__dict__, default=list))
 
 
+def omnipbr_tex(stage, path, texture, roughness=0.6):
+    mat = UsdShade.Material.Define(stage, path)
+    sh = UsdShade.Shader.Define(stage, f"{path}/Shader")
+    sh.SetSourceAsset(Sdf.AssetPath("OmniPBR.mdl"), "mdl")
+    sh.SetSourceAssetSubIdentifier("OmniPBR", "mdl")
+    sh.CreateInput("diffuse_texture", Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath(str(texture)))
+    sh.CreateInput("reflection_roughness_constant", Sdf.ValueTypeNames.Float).Set(roughness)
+    mat.CreateSurfaceOutput("mdl").ConnectToSource(sh.ConnectableAPI(), "out")
+    return mat
+
+
+def tag_quad(stage, path, tag, mat):
+    """A tag's texture on a quad 0.3 mm proud of the slat end face (world mm in, metres out).
+    Right is up x normal: the image reads correctly to someone facing the tag."""
+    import numpy as np  # noqa: PLC0415
+    n, u = np.array(tag["normal"], float), np.array(tag["up"], float)
+    r = np.cross(u, n)
+    c = np.array(tag["center_mm"], float) + 0.3 * n
+    h = tag["size_mm"] / 2
+    pts = [c - r * h - u * h, c + r * h - u * h, c + r * h + u * h, c - r * h + u * h]
+    m = UsdGeom.Mesh.Define(stage, path)
+    m.CreatePointsAttr([Gf.Vec3f(*(p * MM)) for p in pts])
+    m.CreateFaceVertexCountsAttr([4])
+    m.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    m.CreateNormalsAttr([Gf.Vec3f(*n)] * 4)
+    m.CreateExtentAttr([Gf.Vec3f(*(np.min(pts, 0) * MM)), Gf.Vec3f(*(np.max(pts, 0) * MM))])
+    st = UsdGeom.PrimvarsAPI(m).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                              UsdGeom.Tokens.vertex)
+    st.Set([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)])
+    bind(m.GetPrim(), mat)
+
+
+def add_slats(stage, cell: spec.Cell, shelf: spec.Shelf, alu):
+    """Each deck's slats: visible aluminium bars with a box collider each (shelf-local)."""
+    root = f"/World/Shelves/{shelf.name.replace('-', '_')}"
+    for sl in slat_geom.shelf_slats(cell, shelf):
+        lab = sl["label"].replace("-", "_")
+        box_mesh(stage, f"{root}/Slats/{lab}", sl["center"], sl["dims"], alu)
+        collider_box(stage, f"{root}/Colliders/{lab}", sl["center"], sl["dims"])
+
+
+def add_staging(stage, cell: spec.Cell, alu, stand_mat, rail_mat, belt_mat, frame_mat):
+    st = slat_geom.staging(cell)
+    if not st:
+        return
+    root = "/World/Staging"
+    UsdGeom.Xform.Define(stage, root)
+    for sl in st["slats"]:
+        lab = sl["label"].replace("-", "_")
+        box_mesh(stage, f"{root}/{lab}", sl["center"], sl["dims"], alu)
+        collider_box(stage, f"{root}/{lab}_collider", sl["center"], sl["dims"])
+    for b, mat in ((st["rail"], rail_mat), (st["stand"], stand_mat)):
+        lab = b["label"].replace("-", "_")
+        box_mesh(stage, f"{root}/{lab}", b["center"], b["dims"], mat)
+        collider_box(stage, f"{root}/{lab}_collider", b["center"], b["dims"])
+    f = slat_geom.infeed(cell)
+    if f:
+        for b, mat in ((f["belt"], belt_mat), (f["frame"], frame_mat)):
+            lab = b["label"].replace("-", "_")
+            box_mesh(stage, f"/World/Infeed/{lab}", b["center"], b["dims"], mat)
+            collider_box(stage, f"/World/Infeed/{lab}_collider", b["center"], b["dims"])
+
+
+def add_tags(stage, cell: spec.Cell):
+    for t in tag_tex.build(cell):
+        mat = omnipbr_tex(stage, f"/World/Looks/Tags/tag_{t['id']:03d}", t["png"])
+        tag_quad(stage, f"/World/Tags/tag_{t['id']:03d}", t, mat)
+
+
 def add_table(stage, cell: spec.Cell, top_mat, leg_mat):
     t = cell.table_box_mm()
     along, across, height = t["dims"]
@@ -157,6 +230,17 @@ def add_room(stage, floor_mat, wall_mat, cell: spec.Cell):
     wall.CreateNormalsAttr([(-1, 0, 0)] * 4)
     wall.CreateExtentAttr([Gf.Vec3f(wall_x, -size, 0), Gf.Vec3f(wall_x, size, 3.5)])
     bind(wall.GetPrim(), wall_mat)
+    # the hallway's other side: a wall facing the shelves, where the hall cameras hang
+    hw = cell.extras.get("hallway")
+    if hw:
+        ox, top = float(hw["opposite_wall_x_mm"]) * MM, float(hw.get("wall_height_mm", 3000.0)) * MM
+        ow = UsdGeom.Mesh.Define(stage, "/World/Room/OppositeWall")
+        ow.CreatePointsAttr([(ox, -size, 0), (ox, size, 0), (ox, size, top), (ox, -size, top)])
+        ow.CreateFaceVertexCountsAttr([4])
+        ow.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+        ow.CreateNormalsAttr([(1, 0, 0)] * 4)
+        ow.CreateExtentAttr([Gf.Vec3f(ox, -size, 0), Gf.Vec3f(ox, size, top)])
+        bind(ow.GetPrim(), wall_mat)
 
 
 def add_lights(stage, cell: spec.Cell):
@@ -176,6 +260,9 @@ def add_lights(stage, cell: spec.Cell):
 
 
 def build(cell_path=spec.CELL_JSON, out=OUT):
+    if not PARTS.exists():
+        raise SystemExit(f"{PARTS} is missing: run shelf/extract_parts.py against your Isaac Sim "
+                         "assets first (scripts/mirror_assets.py --list assets/mirror_list.txt fetches them)")
     cell = spec.load(cell_path)
     parts_meta = json.loads(PARTS_META.read_text())
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -194,8 +281,18 @@ def build(cell_path=spec.CELL_JSON, out=OUT):
     floor_mat = omnipbr(stage, f"{looks}/Floor", (0.46, 0.46, 0.44), roughness=0.8)
     wall_mat = omnipbr(stage, f"{looks}/Wall", (0.78, 0.78, 0.75), roughness=0.9)
 
+    alu = omnipbr(stage, f"{looks}/SlatAluminium", (0.74, 0.75, 0.77), roughness=0.32, metallic=0.85)
     for s in cell.shelves:
         add_shelf(stage, s, steel, parts_meta)
+        if cell.extras.get("slats"):
+            add_slats(stage, cell, s, alu)
+    add_staging(stage, cell, alu,
+                omnipbr(stage, f"{looks}/StagingStand", (0.20, 0.21, 0.23), roughness=0.5, metallic=0.4),
+                omnipbr(stage, f"{looks}/StagingRail", (0.86, 0.66, 0.12), roughness=0.45),
+                omnipbr(stage, f"{looks}/Belt", (0.05, 0.05, 0.05), roughness=0.85),
+                omnipbr(stage, f"{looks}/BeltFrame", (0.55, 0.56, 0.58), roughness=0.35, metallic=0.8))
+    if cell.extras.get("slats") or cell.extras.get("staging"):
+        add_tags(stage, cell)
     add_table(stage, cell, top_mat, leg_mat)
     add_room(stage, floor_mat, wall_mat, cell)
     add_lights(stage, cell)

@@ -1,0 +1,388 @@
+{
+  "_doc": "Edit this file to change the cell. Shelves: any number; each one's size and level heights (top of each deck, mm) are free. The station (table + xArm6) faces one shelf by name; change station.shelf to move the arm to another shelf. Then rebuild: shelf/build_stage.py (and shelf/build_tool.py for the tool), then scripts/gen_machine_config.py or scripts/push_config.sh. See shelf/spec.py for frame conventions.",
+  "shelves": [
+    {
+      "name": "shelf-a",
+      "front_center_mm": [
+        450.0,
+        0.0
+      ],
+      "facing_deg": 180.0,
+      "width_mm": 914.4,
+      "depth_mm": 609.6,
+      "height_mm": 1828.8,
+      "levels_mm": [
+        80.0,
+        490.0,
+        900.0,
+        1310.0,
+        1720.0
+      ]
+    },
+    {
+      "name": "shelf-b",
+      "front_center_mm": [
+        450.0,
+        1250.0
+      ],
+      "facing_deg": 180.0,
+      "width_mm": 914.4,
+      "depth_mm": 609.6,
+      "height_mm": 1524.0,
+      "levels_mm": [
+        80.0,
+        560.0,
+        1040.0,
+        1500.0
+      ]
+    }
+  ],
+  "station": {
+    "shelf": "shelf-a",
+    "standoff_mm": 450.0,
+    "lateral_mm": 0.0,
+    "table_top_mm": 750.0,
+    "table_size_mm": [
+      500.0,
+      600.0
+    ],
+    "table_back_mm": 150.0
+  },
+  "extras": {
+    "wrist_cam": {
+      "mount_mm": [
+        61.0,
+        0.0,
+        120.0
+      ],
+      "viam_frame": {
+        "translation": {
+          "x": 61.0,
+          "y": -11.5,
+          "z": 120.0
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": 0.0,
+            "y": -0.0,
+            "z": 1.0,
+            "th": -90.0
+          }
+        }
+      },
+      "viam_frame_note": "measured by probes/camera_frame.py from the lens prim; regenerate after changing the mount",
+      "viam_frame_fork": {
+        "translation": {
+          "x": -67.5,
+          "y": 32.5,
+          "z": 28.0
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": -0.0,
+            "y": -1e-05,
+            "z": 1.0,
+            "th": -90.0
+          }
+        }
+      }
+    },
+    "photo_cams": {
+      "photo-hero": {
+        "position": [
+          -1.65,
+          -1.95,
+          2.05
+        ],
+        "target": [
+          0.5,
+          0.0,
+          1.05
+        ],
+        "fov_deg": 56
+      },
+      "photo-side": {
+        "position": [
+          0.15,
+          -1.85,
+          1.15
+        ],
+        "target": [
+          0.45,
+          0.0,
+          1.0
+        ],
+        "fov_deg": 55
+      },
+      "photo-front": {
+        "position": [
+          -0.75,
+          -0.75,
+          1.45
+        ],
+        "target": [
+          0.75,
+          0.05,
+          1.05
+        ],
+        "fov_deg": 62
+      },
+      "photo-wide": {
+        "position": [
+          -1.9,
+          0.55,
+          2.25
+        ],
+        "target": [
+          0.75,
+          0.6,
+          0.85
+        ],
+        "fov_deg": 62
+      },
+      "data-a-low": {
+        "position": [
+          -0.35,
+          -0.75,
+          0.55
+        ],
+        "target": [
+          0.65,
+          -0.15,
+          0.35
+        ],
+        "fov_deg": 62
+      },
+      "data-a-mid": {
+        "position": [
+          -0.4,
+          0.75,
+          1.05
+        ],
+        "target": [
+          0.65,
+          0.15,
+          0.95
+        ],
+        "fov_deg": 58
+      },
+      "data-a-high": {
+        "position": [
+          -0.5,
+          0.15,
+          1.75
+        ],
+        "target": [
+          0.65,
+          0.045,
+          1.45
+        ],
+        "fov_deg": 58
+      },
+      "data-b-low": {
+        "position": [
+          -0.5,
+          1.0,
+          0.6
+        ],
+        "target": [
+          0.65,
+          1.175,
+          0.4
+        ],
+        "fov_deg": 62
+      },
+      "data-b-mid": {
+        "position": [
+          -0.6,
+          1.55,
+          1.1
+        ],
+        "target": [
+          0.65,
+          1.34,
+          0.9
+        ],
+        "fov_deg": 58
+      },
+      "data-b-high": {
+        "position": [
+          -0.55,
+          1.15,
+          1.6
+        ],
+        "target": [
+          0.65,
+          1.22,
+          1.3
+        ],
+        "fov_deg": 58
+      },
+      "photo-tool-side": {
+        "position": [
+          0.62,
+          -0.5,
+          1.3
+        ],
+        "target": [
+          0.12,
+          -0.46,
+          1.13
+        ],
+        "fov_deg": 38
+      },
+      "photo-tool-front": {
+        "position": [
+          0.3,
+          -1.1,
+          1.32
+        ],
+        "target": [
+          0.12,
+          -0.42,
+          1.14
+        ],
+        "fov_deg": 36
+      },
+      "photo-tool-iso": {
+        "position": [
+          -0.35,
+          -0.95,
+          1.45
+        ],
+        "target": [
+          0.12,
+          -0.4,
+          1.13
+        ],
+        "fov_deg": 40
+      },
+      "photo-slats": {
+        "position": [
+          -0.05,
+          -0.42,
+          1.32
+        ],
+        "target": [
+          0.5,
+          0.02,
+          1.05
+        ],
+        "fov_deg": 48
+      },
+      "photo-staging": {
+        "position": [
+          -0.55,
+          -0.05,
+          1.55
+        ],
+        "target": [
+          0.15,
+          -0.62,
+          0.88
+        ],
+        "fov_deg": 55
+      },
+      "photo-tags": {
+        "position": [
+          0.12,
+          0.1,
+          1.12
+        ],
+        "target": [
+          0.455,
+          0.0,
+          0.93
+        ],
+        "fov_deg": 40
+      },
+      "photo-infeed": {
+        "position": [
+          -0.95,
+          -1.55,
+          1.75
+        ],
+        "target": [
+          0.1,
+          -0.5,
+          0.98
+        ],
+        "fov_deg": 52
+      },
+      "photo-place": {
+        "position": [
+          0.05,
+          -1.05,
+          1.55
+        ],
+        "target": [
+          0.52,
+          -0.05,
+          1.08
+        ],
+        "fov_deg": 50
+      }
+    },
+    "_photo_cams_doc": "fixed presentation and data cameras (world metres); render only when asked. data-* are training-data viewpoints, kept out of line with the table (it collides as a solid box but renders as legs, so rays through it would wrongly hide labels)",
+    "tool": {
+      "_doc": "The wrist tool: fork_xarm850 (PLA, ~0.32 kg: 434 cm3 at 60% infill, Brandon 2026-11-19) on UFACTORY's RealSense bracket (MM0154) with a D435 (shelf/build_tool.py); the camera sits opposite the tines (confirmed by Brandon). roll_deg turns the stack about the tool axis (multiples of 90).",
+      "kind": "fork",
+      "roll_deg": 0.0,
+      "mass_kg": 0.32,
+      "friction": 0.6,
+      "spots": {
+        "3": [
+          -254.0,
+          -152.4,
+          152.4
+        ],
+        "4": [
+          -152.4,
+          0.0,
+          152.4,
+          254.0
+        ]
+      },
+      "_spots_doc": "fork centres the planner reached on a clear shelf with the slats (probes/fork_reach.py, .scratch/reach2.json 2026-11-19): level 3 centre (+-50.8, 0) is arm self-collision; level 3 y 254 stalls physically; level 4 y -254 dropped: with a package aboard the straight insert has no IK path (3 cartons, 2026-11-19)"
+    },
+    "slats": {
+      "_doc": "1 x 1 in slats, 1 in apart, front to back on every deck (shelf/slats.py); every tag_every-th from the left carries an AprilTag 36h11 on its front end",
+      "size_mm": 25.4,
+      "pitch_mm": 50.8,
+      "count": 15,
+      "end_inset_mm": 5.0,
+      "tag_every": 6,
+      "tag_family": "36h11",
+      "fine_levels": [
+        3,
+        4
+      ]
+    },
+    "staging": {
+      "_doc": "The slatted staging stand beside the table (shelf/slats.py): slats run along y away from the arm (near_y on the arm side, where the tines enter); boxes come in along +x from the infeed and stop at the rail on the +x edge. Fork-reachable at near_y -450, slat top ~895 (planner, 2026-11-19).",
+      "center_x_mm": 190.0,
+      "near_y_mm": -450.0,
+      "far_y_mm": -800.0,
+      "count": 7,
+      "stand_top_mm": 870.0,
+      "rail_mm": [
+        20.0,
+        40.0
+      ],
+      "tag_base": 90
+    },
+    "infeed": {
+      "_doc": "The infeed belt: top level with the staging slats, running +x into the stand's -x edge",
+      "from_x_mm": -900.0,
+      "y_mm": -625.0,
+      "width_mm": 330.0
+    },
+    "photo_cams_active": [
+      "photo-hero"
+    ],
+    "_photo_cams_active_doc": "only these photo cameras are configured: every configured camera renders on every rendered step (20 cameras held the L4 sim to ~3-5 steps/s, 2026-11-19); list others here when they're needed (photo-infeed, photo-place: only for the R3/R4 close-up recordings)",
+    "render_every": 3
+  }
+}

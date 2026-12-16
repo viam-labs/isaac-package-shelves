@@ -51,6 +51,8 @@ def matrix_to_quat(m):
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--key", default=None, help="cell.json extras.wrist_cam key to write (default: "
+                    "viam_frame_fork when extras.tool.kind is fork, else viam_frame)")
     a = ap.parse_args()
     robot = await connect()
     try:
@@ -71,11 +73,13 @@ async def main():
         print(json.dumps(frame, indent=1))
         if a.write:
             cell = json.loads(CELL.read_text())
-            cell.setdefault("extras", {}).setdefault("wrist_cam", {})["viam_frame"] = frame
+            key = a.key or ("viam_frame_fork" if cell.get("extras", {}).get("tool", {}).get("kind") == "fork"
+                            else "viam_frame")
+            cell.setdefault("extras", {}).setdefault("wrist_cam", {})[key] = frame
             cell["extras"]["wrist_cam"]["viam_frame_note"] = (
                 "measured by probes/camera_frame.py from the lens prim; regenerate after "
                 "changing the mount")
-            CELL.write_text(json.dumps(cell, indent=2) + "\n")
+            CELL.write_text(json.dumps(cell, indent=2, ensure_ascii=False) + "\n")
             print("wrote", CELL)
     finally:
         await robot.close()

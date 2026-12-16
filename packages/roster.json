@@ -1,5 +1,5 @@
 {
-  "_note": "Recipients for now: six Viam people at headquarters (2026-10-08). They have no mailstop; the label carries the HQ address. The fictional roster with deliberate name collisions is packages/roster-fictional.json. slack_user_id stays empty: sim notices go to the private channel as plain text, never to these people.",
+  "_note": "Recipients: six fictional people at one site. They have no mailstop; the label carries the site address. A larger fictional roster with deliberate name collisions is packages/roster-fictional.json. slack_user_id stays empty: sim notices go to a channel as plain text.",
   "site": {
     "company": "Viam, Inc. Headquarters",
     "street": "1450 Harbor Loop",

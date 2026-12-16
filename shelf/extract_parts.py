@@ -6,7 +6,7 @@ steel pan (beams + side rails) with a deck plate on top. A shelf of any width, d
 height and level spacing is then assembled from these parts (shelf/build_shelf.py), so
 the photoreal look survives while the dimensions become parameters.
 
-Output: assets/authored/shelf_parts.usdc with
+Output: assets/authored/shelf_parts.usdc (not committed: it is NVIDIA's mesh) with
   /Parts/Post_<xs><ys>   one per corner (xs, ys in {n, p}); origin at the post's OUTER
                          corner on the floor, so it can be dropped on any footprint corner
   /Parts/Level           the level-2 pan + its deck plate; origin at the pan's centre,
@@ -15,7 +15,10 @@ Output: assets/authored/shelf_parts.usdc with
 
 Mesh-native axes are kept: x across the width, y across the depth, z up.
 
-    ~/viam/isaac-arcade/.venv-isaac/bin/python shelf/extract_parts.py
+    .venv/bin/python shelf/extract_parts.py      (any python with usd-core and numpy)
+
+The source comes from the Isaac 6.1 assets: scripts/mirror_assets.py --list
+assets/mirror_list.txt mirrors it into $PKGSHELF_DATA/mirror (default assets/mirror).
 """
 
 from __future__ import annotations
@@ -29,11 +32,12 @@ import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import spec  # noqa: E402
 from split_components import components  # noqa: E402
 
-REPO = Path(__file__).resolve().parent.parent
-OUT = REPO / "assets" / "authored" / "shelf_parts.usdc"
-META = REPO / "assets" / "authored" / "shelf_parts.json"
+OUT = spec.AUTHORED / "shelf_parts.usdc"      # where shelf/build_stage.py reads it
+META = spec.AUTHORED / "shelf_parts.json"
+SOURCE = "heavydutysteelshelving_a01.usd"
 
 # The level used as the template: level 2 is one connected pan (beams welded to the
 # rails), so it reads as one piece. Its deck plate is the Shelf-mesh faces in this band.
@@ -109,7 +113,11 @@ def copy_material(src_stage, stage):
 
 
 def main():
-    src_path = glob.glob(str(REPO / "assets/mirror/**/heavydutysteelshelving_a01.usd"), recursive=True)[0]
+    found = glob.glob(str(spec.MIRROR / "**" / SOURCE), recursive=True)
+    if not found:
+        raise SystemExit(f"{SOURCE} not found under {spec.MIRROR}: mirror the Isaac assets first "
+                         "(scripts/mirror_assets.py --list assets/mirror_list.txt)")
+    src_path = found[0]
     src = Usd.Stage.Open(src_path)
     base = "/heavydutysteelshelving_a01/SM_HeavyDutySteelShelving_A01_01/"
     frame = mesh_arrays(src.GetPrimAtPath(base + "M_HeavyDutySteelShelving_A01_Frame"))
@@ -126,7 +134,7 @@ def main():
     root = UsdGeom.Xform.Define(stage, "/Parts")
     stage.SetDefaultPrim(root.GetPrim())
     mat = copy_material(src, stage)
-    meta = {"source": str(Path(src_path).relative_to(REPO)), "posts": {}, "level": {}}
+    meta = {"source": "assets/mirror/" + str(Path(src_path).relative_to(spec.MIRROR)), "posts": {}, "level": {}}
 
     # Posts: the tall components. Origin at each post's outer corner on the floor.
     for c in range(ncomp):

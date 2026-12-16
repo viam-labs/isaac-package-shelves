@@ -1,7 +1,7 @@
 {
   "module_id": "build-on-viam-remote:package-shelf",
   "visibility": "public_unlisted",
-  "url": "https://github.com/viam-labs/isaac-package-shelf",
+  "url": "https://github.com/viam-labs/isaac-package-shelves",
   "description": "Isaac Sim package-shelf cell: steel shelves, labelled packages, and the stocker service",
   "models": [
     {

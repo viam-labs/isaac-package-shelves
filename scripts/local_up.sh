@@ -4,6 +4,7 @@
 #   scripts/local_up.sh            # foreground (use the harness's background runner)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+mkdir -p .scratch
 .venv/bin/python scripts/gen_machine_config.py --out .scratch/machine-local.json >/dev/null
 .venv/bin/python - <<'PY'
 import json

@@ -1,5 +1,11 @@
 # Plan: the mailroom behavior tree into package-buddy
 
+**Status (2026-10-10):** implemented on package-buddy branch `feature/shelf-sweep` (local,
+not pushed), one commit per step 0-4b; working notes, file map and deviations in that
+branch's `docs/sweep-port.md` (in the package-buddy repository). Step 5 (this repo, branch `package-buddy-sweep`):
+`gen_machine_config.py --sweep package-buddy` is the default, the cell VM runs package-buddy
+from a checkout (`module/package_buddy_run.sh`).
+
 Draft 2, 2026-10-09: draft 1 reviewed in docs/reviews/fable-merge1.md (two blockers, eight
 should-fixes); the changes it asked for are in "After review" below and override the draft-1
 text above them where they differ.

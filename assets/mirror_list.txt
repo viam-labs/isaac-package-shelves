@@ -6,3 +6,5 @@ Environments/Simple_Warehouse/Props/SM_CardBoxA_01.usd
 Environments/Simple_Warehouse/Props/SM_CardBoxB_01.usd
 Environments/Simple_Warehouse/Props/SM_CardBoxC_01.usd
 Environments/Simple_Warehouse/Props/SM_CardBoxD_04.usd
+# the steel shelving shelf/extract_parts.py cuts into assets/authored/shelf_parts.usdc
+IsaacLab/Arena/assets/object_library/srl_robolab_assets/objects/vomp/heavydutysteelshelving_a01/heavydutysteelshelving_a01.usd
