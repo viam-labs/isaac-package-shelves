@@ -331,10 +331,10 @@ class People:
         done: List[Dict[str, Any]] = []
         skips = 0
 
-        async def _one(ev):
+        async def _one(ev, count_skip: bool = True):
             nonlocal skips
             if ev.get("skipped"):
-                skips += 1
+                skips += count_skip     # not the fill: it is bounded, and places what fits
                 if skips >= MAX_SKIPS:
                     raise TimelineStalled(f"{skips} attempts in a row skipped (last: {ev['action']}: "
                                           f"{ev['skipped']}) after {len(done)} actions")
@@ -352,7 +352,7 @@ class People:
         for _ in range(fill):
             if _stopping():
                 return done
-            await _one(await self.put(do, rng, shelves=shelves))
+            await _one(await self.put(do, rng, shelves=shelves), count_skip=False)
         while len(done) < fill + actions:
             if _stopping():
                 return done

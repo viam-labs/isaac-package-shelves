@@ -1,6 +1,6 @@
 """List the steel shelving mesh's connected parts, so posts and decks can be told apart.
 
-Run with the Isaac venv python (pxr, numpy, scipy). Prints one line per part type.
+Any python with usd-core and numpy. Prints one line per part type.
 """
 import glob
 import sys
@@ -8,8 +8,27 @@ from collections import Counter
 
 import numpy as np
 from pxr import Usd, UsdGeom
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
+
+
+def connected_components(n, i, j):
+    """(count, labels) of the undirected graph on N vertices with edges I-J. Labels are
+    numbered in order of each component's lowest vertex, as scipy's connected_components
+    numbers them (min-label hooking with pointer jumping; numpy only)."""
+    lab = np.arange(n)
+    while True:
+        li, lj = lab[i], lab[j]
+        if np.array_equal(li, lj):
+            break
+        m = np.minimum(li, lj)
+        np.minimum.at(lab, li, m)
+        np.minimum.at(lab, lj, m)
+        while True:
+            nxt = lab[lab]
+            if np.array_equal(nxt, lab):
+                break
+            lab = nxt
+    roots, out = np.unique(lab, return_inverse=True)
+    return len(roots), out.ravel()
 
 
 def load(path):
@@ -27,20 +46,16 @@ def components(P, cnt, idx):
     # vertex graph: link each face's vertices to its first vertex
     first = np.repeat(idx[np.concatenate([[0], np.cumsum(cnt)[:-1]])], cnt)
     n = len(P)
-    a = coo_matrix((np.ones(len(idx)), (idx, first)), shape=(n, n))
-    ncomp, lab = connected_components(a, directed=False)
     # weld coincident vertices too (meshes are often split at UV seams)
     key = np.round(P * 1e4).astype(np.int64)
     _, inv = np.unique(key, axis=0, return_inverse=True)
     inv = inv.ravel()
-    b = coo_matrix((np.ones(n), (np.arange(n), inv + 0)), shape=(n, n)).tocsr()
     # map each vertex to a representative of its weld group
     rep = np.zeros(inv.max() + 1, dtype=np.int64)
     rep[inv] = np.arange(n)
     edges_i = np.concatenate([idx, np.arange(n)])
     edges_j = np.concatenate([first, rep[inv]])
-    a = coo_matrix((np.ones(len(edges_i)), (edges_i, edges_j)), shape=(n, n))
-    ncomp, lab = connected_components(a, directed=False)
+    ncomp, lab = connected_components(n, edges_i, edges_j)
     return ncomp, lab, face
 
 

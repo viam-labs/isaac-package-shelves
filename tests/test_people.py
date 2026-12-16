@@ -204,3 +204,30 @@ def test_people_stop_command_without_the_lock(fast):
         assert 0 < len(st["events"]) < 50
         assert all(v is not None for e in st["events"] for v in e.values())
     asyncio.run(go())
+
+
+@needs_pool
+def test_put_reply_drops_unknown_values(fast):
+    """No sim clock and no settled pose: the keys are absent from the reply, not 0."""
+    sys.path.insert(0, str(ROOT / "module"))
+    main = pytest.importorskip("main")
+
+    class Blind:
+        async def do_command(self, cmd):
+            if cmd["command"] == "status":
+                raise RuntimeError("no clock")
+            if cmd["command"] == "prop_poses":
+                return {"props": {}}
+            return {}
+
+    async def go():
+        s = main.Stocker("stocker")
+        s._world = Blind()
+        pp = s._pp()
+        pp._dress = _no_dress.__get__(pp)
+        ev = await s.do_command({"command": "put", "seed": 3})
+        assert ev["action"] == "put" and "sim_time" not in ev
+        assert "settled_mm" not in ev["to"] and "tilt_deg" not in ev["to"]
+        st = await s.do_command({"command": "people_status"})
+        assert "world_mm" not in st["placed"][ev["slot"]]
+    asyncio.run(go())

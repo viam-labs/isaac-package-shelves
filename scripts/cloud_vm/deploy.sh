@@ -10,11 +10,12 @@
 #   6. re-run the bootstrap so it installs the repo venv and viam-agent
 # Needs: vm.env (copy vm.env.example), VIAM_MACHINE_ID (the cloud machine's id) and
 # VIAM_UPDATE_CONFIG (path to the viam-machine-config skill's update_config.py).
-# ENGINE overrides the viam-isaac-sim checkout to ship (default ~/viam/wt-isaac-sim-xarm6).
+# PKGSHELF_ENGINE (as for gen_machine_config.py) is the viam-isaac-sim checkout to ship
+# (default ~/viam/wt-isaac-sim-xarm6).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-ENGINE="${ENGINE:-$HOME/viam/wt-isaac-sim-xarm6}"
+ENGINE="${PKGSHELF_ENGINE:-$HOME/viam/wt-isaac-sim-xarm6}"
 : "${VIAM_MACHINE_ID:?set VIAM_MACHINE_ID to the Viam machine id}"
 : "${VIAM_UPDATE_CONFIG:?set VIAM_UPDATE_CONFIG to update_config.py from the viam-machine-config skill}"
 [ -f "$VIAM_UPDATE_CONFIG" ] || { echo "VIAM_UPDATE_CONFIG=$VIAM_UPDATE_CONFIG: no such file" >&2; exit 1; }
