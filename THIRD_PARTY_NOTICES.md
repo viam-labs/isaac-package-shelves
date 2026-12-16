@@ -2,6 +2,9 @@
 
 ## Included in this repository
 
+`assets/authored/tool/fork_xarm850.stl` (the fork tool) is an original design made for this
+project, not third-party content.
+
 | Path | Origin | License |
 |---|---|---|
 | `assets/authored/xarm6_kinematics.json` | Viam's UFACTORY xArm module, [`viam-modules/viam-ufactory-xarm`](https://github.com/viam-modules/viam-ufactory-xarm), file `arm/xarm6_kinematics.json` at commit [`aabe4dc`](https://github.com/viam-modules/viam-ufactory-xarm/blob/aabe4dc365a3a1ac4e6df37934b4603b26543c23/arm/xarm6_kinematics.json) (byte-identical); the kinematic parameters describe UFACTORY's xArm6 | Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>) |
