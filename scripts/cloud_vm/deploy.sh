@@ -35,7 +35,8 @@ tar -C "$REPO/.." -czf - --exclude='.venv' --exclude='.scratch' --exclude='secre
         && mkdir -p $DEST && cp -a /opt/pkgshelf/.incoming/$(basename "$REPO")/. $DEST/ && rm -rf /opt/pkgshelf/.incoming"
 tar -C "$ENGINE/.." -czf - --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
     --exclude='.scratch' "$(basename "$ENGINE")" \
-    | ssh_vm "rm -rf /opt/pkgshelf/viam-isaac-sim && tar -C /opt/pkgshelf -xzf - && mv /opt/pkgshelf/$(basename "$ENGINE") /opt/pkgshelf/viam-isaac-sim"
+    | ssh_vm "rm -rf /opt/pkgshelf/viam-isaac-sim && tar -C /opt/pkgshelf -xzf - \
+        && { [ $(basename "$ENGINE") = viam-isaac-sim ] || mv /opt/pkgshelf/$(basename "$ENGINE") /opt/pkgshelf/viam-isaac-sim; }"
 gcloud compute scp "${G[@]}" "$REPO/secrets/viam-server.json" "$VM:/tmp/viam.json"
 ssh_vm "sudo install -m 600 /tmp/viam.json /etc/viam.json && rm /tmp/viam.json"
 ssh_vm "sudo google_metadata_script_runner startup"

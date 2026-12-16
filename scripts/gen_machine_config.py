@@ -44,15 +44,20 @@ XARM6_KINEMATICS = REPO / "assets" / "authored" / "xarm6_kinematics.json"
 # Where things live on the machine that RUNS the cell. "local" is this workstation; "vm"
 # is the GCP GPU VM set up by scripts/cloud_vm/ (everything under /opt/pkgshelf).
 TARGETS = {
-    "local": {"repo": REPO, "engine": ENGINE, "isaac_python": ISAAC_PYTHON, "package_buddy": PKG_BUDDY},
+    "local": {"repo": REPO, "data": spec.DATA, "engine": ENGINE, "isaac_python": ISAAC_PYTHON,
+              "package_buddy": PKG_BUDDY},
+    # deploy.sh builds the assets in the repo copy's default data dir (no PKGSHELF_DATA)
     "vm": {"repo": Path("/opt/pkgshelf/isaac-package-shelf"),
+           "data": Path("/opt/pkgshelf/isaac-package-shelf/assets"),
            "engine": Path("/opt/pkgshelf/viam-isaac-sim"),
            "package_buddy": Path("/opt/pkgshelf/package-buddy"),
            "isaac_python": Path("/opt/pkgshelf/isaac-venv/bin/python")},
 }
 ARM_PRIM = "/World/arm"
 D455_USD = spec.MIRROR / "Sensors" / "Intel" / "RealSense" / "rsd455.usd"
-ENGINE_NS = "build-on-viam-remote:isaac-sim"
+# the engine module's model namespace: PKGSHELF_ENGINE_NS for an engine build that registers
+# its models under another one (viam-modules/viam-isaac-sim branches use viam-labs:isaac-sim)
+ENGINE_NS = os.environ.get("PKGSHELF_ENGINE_NS") or "build-on-viam-remote:isaac-sim"
 CELL_NS = "build-on-viam-remote:package-shelf"
 # mailroom ground-truth mode (opt-in, --mailroom-ground-truth perception[,reader]); empty = off.
 # Only the simulator's own mailroom service has it (--sweep mailroom).
@@ -420,7 +425,7 @@ def build(cell: spec.Cell, mock: bool) -> dict:
             # run.sh falls back to $VIAM_MODULE_DATA, where nothing is built for a local module:
             # point it at the repo's assets (the stage and pool are built there)
             {"type": "local", "name": "package-shelf", "executable_path": str(REPO / "module" / "run.sh"),
-             "env": {"PKGSHELF_DATA": str(REPO / "assets")}},
+             "env": {"PKGSHELF_DATA": str(spec.DATA)}},
         ] + ([{"type": "local", "name": "package-buddy",
                "executable_path": str(REPO / "module" / "package_buddy_run.sh"),
                "env": {"PKG_BUDDY_DIR": str(PKG_BUDDY)}}] if SWEEP == "package-buddy" else []) + ([{"type": "registry", "name": "tflite_cpu", "module_id": "viam:tflite_cpu", "version": "latest"}]
@@ -600,14 +605,19 @@ def registry_modules(isaac_version: str) -> list:
 def retarget(obj, target: str):
     """Rewrite every local path in the config to where it lives on TARGET."""
     if target == "registry":
-        # data the cell module builds on the machine; kinematics are copied there by its
+        # data the cell module builds on the machine; kinematics and the roster are copied there by its
         # first_run, since the module's own install directory is versioned
         swaps = [(str(spec.MIRROR), str(VM_DATA / "mirror")),
                  (str(spec.GENERATED), str(VM_DATA / "generated")),
-                 (str(XARM6_KINEMATICS), str(VM_DATA / "xarm6_kinematics.json"))]
+                 (str(XARM6_KINEMATICS), str(VM_DATA / "xarm6_kinematics.json")),
+                 (str(REPO / "packages" / "roster.json"), str(VM_DATA / "roster.json"))]
     else:
         t = TARGETS[target]
-        swaps = [(str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
+        # data first: PKGSHELF_DATA may sit outside the repo, and inside it is the more specific prefix
+        swaps = [(str(spec.MIRROR), str(t["data"] / "mirror")),
+                 (str(spec.GENERATED), str(t["data"] / "generated")),
+                 (str(spec.DATA), str(t["data"])),
+                 (str(ISAAC_PYTHON), str(t["isaac_python"])), (str(ENGINE), str(t["engine"])),
                  (str(PKG_BUDDY), str(t["package_buddy"])), (str(REPO), str(t["repo"]))]
     if isinstance(obj, dict):
         return {k: retarget(v, target) for k, v in obj.items()}

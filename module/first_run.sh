@@ -25,6 +25,7 @@ uv sync --no-dev
 log "mirroring Isaac assets"
 uv run --no-dev python scripts/mirror_assets.py --list assets/mirror_list.txt
 cp assets/authored/xarm6_kinematics.json "$PKGSHELF_DATA/xarm6_kinematics.json"
+cp packages/roster.json "$PKGSHELF_DATA/roster.json"
 if [ ! -f assets/authored/shelf_parts.usdc ]; then
     log "extracting the shelf parts from the Isaac shelving asset"
     uv run --no-dev python shelf/extract_parts.py
