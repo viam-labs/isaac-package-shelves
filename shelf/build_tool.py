@@ -219,8 +219,16 @@ def build():
     br_mat = material(st, "/Tool/Looks/Bracket", (0.16, 0.16, 0.17), 0.45, 0.6)
     fork = fork_stl_to_ee(read_stl(SRC / "fork_xarm850.stl"))
     mesh(st, "/Tool/fork", ee_to_link6(roll(fork, roll_deg)), fork_mat)
-    br = bracket_step_to_ee(read_stl(SRC / "ufactory_camera_stand_MM0154.stl"))
-    mesh(st, "/Tool/bracket", ee_to_link6(roll(br, roll_deg)), br_mat)
+    # UFACTORY's bracket CAD isn't redistributed here: download MM0154 (the RealSense
+    # camera stand) from UFACTORY and save it as assets/authored/tool/ufactory_camera_stand_MM0154.stl
+    # (assets/authored/tool/step2stl.py converts the STEP). Without it the tool has no bracket visual; its
+    # colliders and planner boxes don't depend on it.
+    br_stl = SRC / "ufactory_camera_stand_MM0154.stl"
+    if br_stl.exists():
+        br = bracket_step_to_ee(read_stl(br_stl))
+        mesh(st, "/Tool/bracket", ee_to_link6(roll(br, roll_deg)), br_mat)
+    else:
+        print(f"{br_stl} missing: building the tool without the bracket visual")
     st.GetRootLayer().Save()
 
     focal = build_d435(OUT / "rsd435.usda")
