@@ -11,7 +11,7 @@ Isaac version) is done on branch `xarm6-package-shelf` (`ffe6f29`, `9be1e05`).
 
 | Module | Registry id | Visibility | Models |
 |---|---|---|---|
-| Isaac engine (fork of erh:isaac-sim; source: private `btshrewsbury-viam/viam-isaac-sim`) | `build-on-viam-remote:isaac-sim` | `public_unlisted` | `build-on-viam-remote:isaac-sim:{world,arm,camera,base,gripper}` |
+| Isaac engine (erh:isaac-sim; source: upstream `viam-modules/viam-isaac-sim`, camera noise in viam-modules/viam-isaac-sim#101) | `build-on-viam-remote:isaac-sim` | `public_unlisted` | `build-on-viam-remote:isaac-sim:{world,arm,camera,base,gripper}` |
 | Stocker + cell assets | `build-on-viam-remote:package-shelf` | `public_unlisted` | `build-on-viam-remote:package-shelf:stocker` |
 
 Org: `build-on-viam-remote` (id `cc9e8c93-0789-4621-97f2-956b3a448621`, namespace
@@ -89,7 +89,7 @@ GCP VM (driver 580).
 ## Decisions (Brandon, 2026-10-07)
 
 1. Visibility: **`public_unlisted`** for both modules.
-2. Fork source: **private repo `btshrewsbury-viam/viam-isaac-sim`** (`main` = branch
-   `xarm6-package-shelf`, which is also pushed). Uploads are tarballs built locally
-   (`make module.tar.gz`), so the registry does not need access to the private repo.
+2. Engine source: the upstream module **`viam-modules/viam-isaac-sim`**; this cell's
+   engine additions go there as pull requests (camera noise: viam-modules/viam-isaac-sim#101).
+   Uploads are tarballs built locally (`make module.tar.gz`).
 3. Default Isaac version for this cell: 6.1 (measured) unless the 5.0 trial passes.

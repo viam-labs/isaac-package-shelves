@@ -59,7 +59,7 @@ Brandon's brief, in short:
 
 1. **`fork` tool spec** in `asset_catalog.py`. It is passive: there is no suction and nothing actuates.
    - Authored under link6 **before** the articulation is built, like the QC hook (`sim_manager._author_hook`).
-   - The visual is the STL converted to a USD mesh in `assets/authored/fork_xarm850.usd`.
+   - The visual is the STL (`assets/authored/tool/fork_xarm850.stl`) converted to a USD mesh by `shelf/build_tool.py`, written to `generated/tool/fork_tool.usda`.
    - The colliders are **5 boxes**: the plate and 4 tines. Cubes with `boundingCube` approximation, not the mesh: thin convex hulls of a fork are wrong.
    - Its mass comes from Q1. Friction is set on a physics material (μ 0.6 for steel or aluminium on corrugated board, to be measured).
    - The bracket plate and D435 body come along as visuals (bracket mesh) plus one collider (camera box).

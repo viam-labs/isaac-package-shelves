@@ -1,5 +1,5 @@
 {
-  "_doc": "Edit this file to change the cell. Shelves: any number; each one's size and level heights (top of each deck, mm) are free. The station (table + xArm6) faces one shelf by name; change station.shelf to move the arm to another shelf. Then rebuild: scripts/build_cell.sh. See shelf/spec.py for frame conventions.",
+  "_doc": "Edit this file to change the cell. Shelves: any number; each one's size and level heights (top of each deck, mm) are free. The station (table + xArm6) faces one shelf by name; change station.shelf to move the arm to another shelf. Then rebuild: shelf/build_stage.py (and shelf/build_tool.py for the tool), then scripts/gen_machine_config.py or scripts/push_config.sh. See shelf/spec.py for frame conventions.",
   "shelves": [
     {
       "name": "shelf-a",

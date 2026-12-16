@@ -47,17 +47,22 @@ New stocker DoCommands that leave everything else where it is:
 
 | command | does |
 |---|---|
-| `put` {slot?, shelf?, level?} | dress one parked carton, put it at a free spot (random, or asked for) with placement error |
-| `take` {slot?} | park one placed package (refused for a package with one on top) |
-| `move` {slot?, shelf?, level?} | lift one placed package and put it elsewhere |
-| `people` {seed, actions, mix, lookalike_p} | a timeline of the above |
+| `put` {slot?, shelves?, levels?} | dress one parked carton, put it at a free spot (random, or asked for) with placement error; refused for a slot already placed |
+| `take` {slot?} | park one placed package (no stacking in v1, so nothing can be on top) |
+| `move` {slot?, shelves?, levels?} | lift one placed package and put it elsewhere |
+| `people` {seed, actions, fill, mix, lookalike_p, gap_s, shelves, same_unit_p} | a timeline of the above, in the background |
+| `people_status` / `people_stop` / `people_reset` | the log and state / end a timeline after its current action / park everything |
 
 - Placement error: +-40 mm along the deck, setback 20-150 mm, yaw +-12 deg, the restock's
   turn/sideways odds. No stacking in v1.
 - A "person": a plain 0.45 x 0.3 x 1.7 m box prop stands in front of the unit for a few seconds
   around each action, so the monitor sees real occlusion (not just teleports).
-- Ground truth: every action appended to `manifest.events` with `wall_ms`, `sim_time` (world
-  status), slot, kind, size, from, to, and where it actually settled.
+- Ground truth: every action appended to the people log (`people_status` `events`) with
+  `wall_ms`, `sim_time` (world status), slot, action, size, from, to, and where it actually
+  settled. Unknown values (no settled pose, no sim time) are left out, not sent as null.
+- Unknown shelf names or levels are an error; a timeline whose attempts are all skipped
+  (nothing fits, nothing placed) ends after `MAX_SKIPS` in a row with an error in
+  `people_status`.
 - `people` deliberately includes look-alike take-then-put pairs (`lookalike_p`) to test
   identity transfer.
 - v1 is cartons only; flat mail (15-40 mm thick, below the depth noise at 2.5 m) is out of the

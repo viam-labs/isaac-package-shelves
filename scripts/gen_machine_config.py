@@ -28,9 +28,11 @@ sys.path.insert(0, str(REPO / "shelf"))
 import spec  # noqa: E402
 import slats as slat_geom  # noqa: E402
 
-ENGINE = Path.home() / "viam" / "wt-isaac-sim-xarm6"
-# viamrobotics/package-buddy: the shelf sweep (behavior tree) runs there since the switch-over
-PKG_BUDDY = Path.home() / "viam" / "package-buddy"
+# a viam-isaac-sim checkout with camera noise (viam-modules/viam-isaac-sim#101); PKGSHELF_ENGINE overrides
+ENGINE = Path(os.environ.get("PKGSHELF_ENGINE") or Path.home() / "viam" / "wt-isaac-sim-xarm6")
+# viamrobotics/package-buddy: the shelf sweep (behavior tree) and hall_watch run there;
+# PKGSHELF_PACKAGE_BUDDY overrides
+PKG_BUDDY = Path(os.environ.get("PKGSHELF_PACKAGE_BUDDY") or Path.home() / "viam" / "package-buddy")
 # The local Isaac 6.1 interpreter. PKGSHELF_ISAAC_PYTHON overrides it: the arcade venv's
 # viam-sdk is 0.80 and the engine needs 0.82, so locally an overlay venv
 # (.scratch/venv-isaac: viam-sdk 0.82 over the arcade's site-packages) stands in.
